@@ -1,13 +1,4 @@
-# Cast (all new, nothing reused from the Skye v4 video)
-
-![sheet](character-sheet.jpg)
-
-- **Wren** frontend dev. Purple hoodie, spiky hair, yellow headphones.
-- **Kai** backend dev. Yellow hoodie, flat-top hair with a bun.
-- **Ledger** backend agent. Teal server-box with a screen face and blinking rack lights.
-- **Tilt** mobile agent. Coral phone with an antenna ball.
-- **Web** web agent. Blue browser window with traffic-light dots.
-- **Docs** docs agent. Yellow book with a bookmark.
-
-The humans sit on beanbags with a phone low in their lap playing a reel. Nothing covers anyone's face.
-Setting: a cutaway dollhouse. Backend room (teal) left, shared hall (cream) middle, mobile room (coral) right.
+# Cast
+- Kai, backend dev: brown quiff, stubble, yellow hoodie. Agent: Ledger (CRT-style bot).
+- Wren, frontend dev: auburn bob, headphones, purple sweater. Agent: Tilt (phone-shaped bot).
+Humans are stylised toon, rendered with three.js: neck, jaw, nose, ears, hair shapes, iris and pupil eyes, simple hands. Not photoreal. See characters-closeup.jpg. No props cover faces.

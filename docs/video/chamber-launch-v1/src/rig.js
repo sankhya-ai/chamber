@@ -128,7 +128,7 @@ export function applyFace(c,t){
     const lidBase=(i===0?(f.lidL??f.lid):(f.lidR??f.lid));
     const close=clamp(lidBase*0.9+bl*(1-lidBase*0.5),0,1);
     // open: -0.95, half: 0.0, closed: 1.5
-    e.lid.rotation.x=lerp(-1.8,1.55,close);
+    e.lid.rotation.x=lerp(-2.7,1.55,close);
     e.lid.rotation.z=-s*f.tilt*0.45;
     const lx=f.look[0],ly=f.look[1];
     e.pg.position.set(lx*e.er*0.38,ly*e.er*0.38,0);
