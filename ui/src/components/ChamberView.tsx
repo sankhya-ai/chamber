@@ -286,7 +286,7 @@ export function group(messages: RoomMessage[], byTo = false): MessageGroup[] {
 export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { group: MessageGroup; me: string; all: RoomMessage[]; onOpenAgent: (agent: string) => void; quotes?: boolean; to?: (m: RoomMessage) => string | null }) {
   const first = g.items[0];
   const agent = isAgent(g.by);
-  const answering = quotes && first.reply_to ? all.find((m) => m.id === first.reply_to || m.thread === first.reply_to) : null;
+  const answering = quotes && first.reply_to ? (all.find((m) => m.id === first.reply_to) ?? all.find((m) => m.thread === first.reply_to && m.id !== first.id && (m.ts ?? 0) < (first.ts ?? 0))) : null;
   return (
     <>
       {g.newDay ? (
@@ -321,7 +321,7 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
                 m.type === "report" ? "border bg-surface-raised shadow-xs" : "bg-[var(--bubble)]",
               )}
             >
-              <Markdown text={highlight(m.text)} />
+              <Markdown text={highlight(m.text, me)} />
               {m.files?.length ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {m.files.map((f) => (
@@ -349,7 +349,7 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
 }
 
 /** Mentions read as names: @nitin/codex.api → **@Codex · api**. */
-const highlight = (text: string) => String(text || "").replace(/(^|\s)@([a-z0-9][\w.-]*\/[a-z0-9][\w.-]*)/gi, (_, pre, a) => `${pre}**@${agentLabel(a)}**`);
+const highlight = (text: string, me: string) => String(text || "").replace(/(^|\s)@([a-z0-9][\w.-]*\/[a-z0-9][\w.-]*)/gi, (_, pre, a) => `${pre}**@${nameOf(a, me)}**`);
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -361,7 +361,7 @@ function Intro({ room, me, agents, onAsk }: { room: Room; me: string; agents: st
       </div>
       <h2 className="text-title">This is #{room.name.slice(1)}</h2>
       <p className="mt-1.5 max-w-prose text-body text-text-subtle">
-        {room.purpose ? `${room.purpose} ` : ""}
+        {room.purpose ? `${room.purpose}${/[.!?]$/.test(room.purpose.trim()) ? "" : "."} ` : ""}
         Everyone here sees what's said. Mention an agent with @ to ask it: yours answer from your machine, teammates' from theirs.
         {room.by ? ` Started by ${room.by === me ? "you" : cap(room.by)}${room.created ? ` ${ago(room.created)} ago` : ""}.` : ""}
       </p>
