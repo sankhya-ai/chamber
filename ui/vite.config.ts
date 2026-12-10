@@ -9,12 +9,24 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  server: { proxy: { "/api": "http://127.0.0.1:7878" } },
+  server: {
+    proxy: {
+      "/api": {
+        target: process.env.CHAMBER_API || "http://127.0.0.1:7878",
+        changeOrigin: true,
+        // The board only takes changes from its own origin: speak as it, not as this dev server.
+        configure: (proxy) => proxy.on("proxyReq", (req) => req.setHeader("origin", process.env.CHAMBER_API || "http://127.0.0.1:7878")),
+      },
+    },
+  },
   build: {
     outDir: "../board",
     emptyOutDir: true,
     sourcemap: false,
     chunkSizeWarningLimit: 1500,
-    rollupOptions: { output: { entryFileNames: "assets/board.mjs", chunkFileNames: "assets/[name].mjs", assetFileNames: "assets/board[extname]" } },
+    // Fonts go inside board.css: the relay's installer ships a fixed list of files (board.mjs, board.css).
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf)$/.test(file) ? true : undefined),
+    // One script: lazy chunks (the emoji picker's) would be missing where the relay's installer updates the app.
+    rollupOptions: { output: { entryFileNames: "assets/board.mjs", inlineDynamicImports: true, assetFileNames: "assets/board[extname]" } },
   },
 });

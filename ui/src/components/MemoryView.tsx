@@ -39,10 +39,27 @@ function FileButton({ open, onOpen, label }: { file: FileRow; open: boolean; onO
   );
 }
 
+const CACHE = "chamber:memory:";
+function cached<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(CACHE + key);
+    return raw === null ? null : (JSON.parse(raw) as T);
+  } catch {
+    return null;
+  }
+}
+function keep(key: string, value: unknown) {
+  try {
+    localStorage.setItem(CACHE + key, JSON.stringify(value));
+  } catch {}
+}
+
 function Files({ onTalk }: { onTalk: (id: string) => void }) {
-  const [files, setFiles] = useState<FileRow[]>([]);
+  // null / undefined while loading: nothing shows until it's known, so the page doesn't jump.
+  // The last copy seen shows at once (it comes from the team, which takes a moment); then it's refreshed.
+  const [files, setFiles] = useState<FileRow[] | null>(() => cached<FileRow[]>("files"));
   const [open, setOpen] = useState("MEMORY.md");
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useState<string | null | undefined>(() => cached<string>("file:MEMORY.md") ?? undefined);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ path: string; line: number; text: string }[] | null>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -50,16 +67,18 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
   useEffect(() => {
     const load = () =>
       api.memory().then(
-        (r) => setFiles((prev) => (JSON.stringify(prev) === JSON.stringify(r.files) ? prev : r.files)),
+        (r) => (keep("files", r.files), setFiles((prev) => (JSON.stringify(prev) === JSON.stringify(r.files) ? prev : r.files))),
         () => undefined
       );
     void load();
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
   }, []);
-  const version = files.find((f) => f.path === open)?.version ?? 0;
+  const version = files?.find((f) => f.path === open)?.version ?? 0;
   useEffect(() => {
-    api.memoryFile(open).then((f) => setText(f.text), () => setText(null));
+    const known = cached<string>(`file:${open}`);
+    if (known !== null) setText(known);
+    api.memoryFile(open).then((f) => (keep(`file:${open}`, f.text), setText(f.text)), () => setText(null));
   }, [open, version]);
   useEffect(() => {
     if (!query.trim()) return setHits(null);
@@ -67,8 +86,8 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
     return () => clearTimeout(t);
   }, [query]);
 
-  const { entry, top, folders } = useMemo(() => tree(files), [files]);
-  const meta = files.find((f) => f.path === open);
+  const { entry, top, folders } = useMemo(() => tree(files ?? []), [files]);
+  const meta = files?.find((f) => f.path === open);
   const openLink = (target: string) => setOpen(target.endsWith(".md") ? target : `${target}.md`);
 
   return (
@@ -89,7 +108,7 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
           </div>
         ))}
         {top.map((f) => <FileButton key={f.path} file={f} open={open === f.path} onOpen={() => setOpen(f.path)} label={f.path} />)}
-        {!files.length ? <p className="px-2 py-4 text-muted-foreground">Empty so far. Agents remember decisions, contracts and owners as they talk.</p> : null}
+        {files && !files.length ? <p className="px-2 py-4 text-muted-foreground">Empty so far. Agents remember decisions, contracts and owners as they talk.</p> : null}
       </aside>
 
       <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -103,7 +122,7 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
               </button>
             ))}
           </div>
-        ) : text ? (
+        ) : text === undefined ? null : text ? (
           <>
             <p className="mb-4 font-mono text-[11px] text-muted-foreground">
               {open}

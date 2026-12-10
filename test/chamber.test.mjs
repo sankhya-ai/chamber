@@ -1020,7 +1020,7 @@ test("harnesses: Codex, Antigravity and DeepSeek Harness get the tools and hooks
   writeFileSync(join(inbox, "inbox.jsonl"), JSON.stringify({ id: "m1", from: "nitin/claude-code.web", to: "@ashish", text: "ping", ts: 1, files: [] }) + "\n");
   const stop = await run(["hook", "--agent", agent, "--format", "codex"], { home, input: JSON.stringify({ hook_event_name: "Stop" }) });
   assert.equal(JSON.parse(stop.stdout).decision, "block", "a waiting message keeps Codex going");
-  assert.equal((await run(["hook", "--agent", agent, "--format", "codex"], { home, input: JSON.stringify({ hook_event_name: "Stop" }) })).stdout, "", "and only once");
+  assert.equal((await run(["hook", "--agent", agent, "--format", "codex"], { home, input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: true }) })).stdout, "", "a continued turn can stop");
   writeFileSync(join(inbox, "inbox.jsonl"), JSON.stringify({ id: "m2", from: "nitin/claude-code.web", to: "@ashish", text: "pong", ts: 2, files: [] }) + "\n", { flag: "a" });
   const pre = await run(["hook", "--agent", agent, "--format", "antigravity", "--event", "PreInvocation"], { home, input: "{}" });
   assert.match(JSON.parse(pre.stdout).injectSteps[0].systemMessage.systemMessage, /pong/);

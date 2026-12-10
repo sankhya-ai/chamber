@@ -1,0 +1,186 @@
+import { CheckCircle2, CircleAlert, Loader2, MessageCircle, Shield, ShieldOff } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Avatar } from "@/components/Avatar";
+import { nameOf } from "@/components/ChamberView";
+import { api, type FeedItem } from "@/lib/api";
+import { ago, type BoardData, type View } from "@/lib/board";
+import { agentLabel, cap } from "@/lib/look";
+import { cn } from "@/lib/utils";
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+};
+
+/** Everything that happened, newest first: what needs you, and what your agents did and were asked. */
+export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }: { data: BoardData | null; pendingGates: number; onView: (view: View) => void; onGates: () => void; onNewChat: () => void }) {
+  const me = data?.me ?? "";
+  const [items, setItems] = useState<FeedItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.feed().then((r) => alive && setItems((prev) => (JSON.stringify(prev) === JSON.stringify(r.items) ? prev : r.items)), () => alive && setItems((p) => p ?? []));
+    void load();
+    const timer = setInterval(() => void load(), 4000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const open = (item: FeedItem) => {
+    if (item.channel) onView({ kind: "room", name: item.channel });
+    else if (item.thread) onView({ kind: "chat", id: item.thread });
+    else if (item.agent) onView({ kind: "agent", agent: item.agent });
+  };
+  const drafts = (items ?? []).filter((i) => i.kind === "draft");
+  const settle = async (item: FeedItem, op: "send" | "discard", text?: string) => {
+    await api.settleDraft(item.draft!, op, text);
+    setItems((all) => (all ?? []).filter((i) => i.id !== item.id));
+  };
+  const days: [string, FeedItem[]][] = [];
+  for (const item of (items ?? []).filter((i) => i.kind !== "draft")) {
+    const day = dayOf(item.at);
+    const last = days.at(-1);
+    if (last && last[0] === day) last[1].push(item);
+    else days.push([day, [item]]);
+  }
+
+  return (
+    <div className="scroll-thin flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-3xl px-8 pt-10 pb-16">
+        <h1 className="text-[2.5rem] leading-none font-extrabold tracking-[-0.03em]">
+          {greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
+        </h1>
+        <p className="mt-3 text-body text-text-subtle">What your agents did, and what needs you.</p>
+
+        {drafts.map((d) => (
+          <DraftCard key={d.id} item={d} me={me} onSettle={settle} />
+        ))}
+
+        {pendingGates ? (
+          <button onClick={onGates} className="sticker mt-8 flex w-full items-center gap-3 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-left text-[var(--accent-ink)]">
+            <Shield className="size-5" />
+            <span className="flex-1 text-label font-medium">
+              {pendingGates} {pendingGates === 1 ? "action is" : "actions are"} waiting for your approval
+            </span>
+            <span className="text-caption">Review →</span>
+          </button>
+        ) : null}
+
+        {items && !items.length ? (
+          <div className="mt-10 rounded-3xl border-2 border-dashed border-border-strong p-8 text-center">
+            <p className="text-heading">Nothing yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-body text-text-subtle">Start a chat with one of your agents. What it does, and what others ask it, shows up here.</p>
+            <button onClick={onNewChat} className="sticker mt-5 h-10 rounded-full bg-affordance-prominent px-5 text-label font-medium text-on-prominent">
+              New chat
+            </button>
+          </div>
+        ) : null}
+
+        {days.map(([day, list]) => (
+          <section key={day} className="mt-8">
+            <h2 className="mb-2 px-2 font-sans text-caption font-medium text-text-metadata">{day}</h2>
+            <div className="flex flex-col">
+              {list.map((item) => (
+                <button key={item.id} onClick={() => open(item)} className="group flex items-start gap-3 rounded-2xl px-2 py-2.5 text-left hover:bg-affordance-subtle">
+                  <span className="relative mt-0.5">
+                    <Avatar name={item.agent || item.from || "?"} size={34} />
+                    <span className={cn("absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full ring-2 ring-[var(--surface-panel)]", BADGE[item.kind])}>{ICON[item.kind]}</span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-body text-text-standard">{sentence(item, me)}</span>
+                    {item.text ? <span className="mt-0.5 block truncate text-caption text-text-metadata">“{item.text}”</span> : null}
+                    {item.kind === "refused" && item.reason ? <span className="mt-0.5 block text-caption text-text-metadata">{item.reason}</span> : null}
+                  </span>
+                  <span className="shrink-0 pt-0.5 text-caption text-text-metadata">{ago(item.at)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const dayOf = (ts: number) => {
+  const d = new Date(ts);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86_400_000);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+};
+
+const BADGE: Record<FeedItem["kind"], string> = {
+  running: "bg-status-working text-white",
+  done: "bg-status-online text-white",
+  failed: "bg-danger text-white",
+  refused: "bg-text-metadata text-white",
+  message: "bg-affordance-prominent text-on-prominent",
+  draft: "bg-affordance-prominent text-on-prominent",
+};
+const ICON: Record<FeedItem["kind"], React.ReactNode> = {
+  running: <Loader2 className="size-2.5 animate-spin" />,
+  done: <CheckCircle2 className="size-2.5" />,
+  failed: <CircleAlert className="size-2.5" />,
+  refused: <ShieldOff className="size-2.5" />,
+  message: <MessageCircle className="size-2.5" />,
+  draft: <MessageCircle className="size-2.5" />,
+};
+
+/** "Your Claude · plank is working on what Nitin asked in #tura". */
+function sentence(item: FeedItem, me: string) {
+  const agent = item.agent ? nameOf(item.agent, me) : "";
+  const from = item.from || "";
+  const asker = !from ? "someone" : from.endsWith("/board") || from === `@${me}` ? (from.startsWith(`${me}/`) || from === `@${me}` ? "you" : cap(from.split("/")[0])) : nameOf(from, me);
+  const by = asker === "you" ? "" : ` for ${asker}`;
+  const where = item.channel ? ` in ${item.channel}` : "";
+  const B = ({ children }: { children: React.ReactNode }) => <span className="font-medium">{children}</span>;
+  switch (item.kind) {
+    case "running":
+      return <><B>{agent}</B> is working{by}{where}</>;
+    case "done":
+      return <><B>{agent}</B> answered{by}{where}</>;
+    case "failed":
+      return <><B>{agent}</B> couldn't finish{by}{where}</>;
+    case "refused":
+      return <><B>{asker}</B> asked <B>{agent}</B>{where}, and your rules said no</>;
+    case "message":
+      return <><B>{asker === "you" ? "You" : asker}</B> wrote{where || (item.title ? ` in “${item.title.slice(0, 60)}”` : "")}</>;
+  }
+}
+
+/** "Ask me first": an answer your agent wrote to a teammate, waiting for you to send it. */
+function DraftCard({ item, me, onSettle }: { item: FeedItem; me: string; onSettle: (item: FeedItem, op: "send" | "discard", text?: string) => Promise<void> }) {
+  const [text, setText] = useState(item.text);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const go = (op: "send" | "discard") => {
+    setBusy(true);
+    setProblem("");
+    onSettle(item, op, op === "send" ? text : undefined).catch((e) => (setProblem(e instanceof Error ? e.message : String(e)), setBusy(false)));
+  };
+  return (
+    <div className="sticker mt-8 rounded-3xl border bg-surface-raised p-5">
+      <div className="flex items-center gap-2.5">
+        <Avatar name={item.agent || "?"} size={28} />
+        <p className="flex-1 text-label">
+          <span className="font-medium">{agentLabel(item.agent || "")}</span> wants to answer <span className="font-medium">{nameOf(item.from, me)}</span>
+        </p>
+        <span className="rounded-full bg-[var(--accent-fill)] px-2.5 py-0.5 text-caption text-[var(--accent-ink)]">Ask me first</span>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(10, Math.max(3, text.split("\n").length))} className="mt-3 w-full resize-y rounded-2xl border bg-surface-base px-4 py-3 text-body outline-none focus:border-border-strong" />
+      {problem ? <p className="mt-2 text-caption text-[var(--danger,#d33)]">{problem}</p> : null}
+      <div className="mt-3 flex justify-end gap-2">
+        <button disabled={busy} onClick={() => go("discard")} className="h-9 rounded-full px-4 text-label text-text-subtle hover:bg-affordance-hover">
+          Don't send
+        </button>
+        <button disabled={busy || !text.trim()} onClick={() => go("send")} className="h-9 rounded-full bg-affordance-prominent px-5 text-label font-medium text-on-prominent disabled:opacity-50">
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}

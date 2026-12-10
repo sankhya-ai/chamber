@@ -439,6 +439,10 @@ export class Line {
     if (!columns.includes("epoch")) this.sql.exec("ALTER TABLE messages ADD COLUMN epoch INTEGER"); // v3: the epoch a body is sealed under (0 = bootstrap channel)
     this.sql.exec("CREATE INDEX IF NOT EXISTS messages_to ON messages (to_agent, seq)");
     this.sql.exec("CREATE INDEX IF NOT EXISTS messages_id ON messages (id)"); // v2/v3 replay check on every send
+    // Every connect looks up what waits for its owner, and every send drops expired messages by
+    // time: without these both read the whole table, and reads are what the free plan caps.
+    this.sql.exec("CREATE INDEX IF NOT EXISTS messages_owner ON messages (to_owner, seq)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS messages_ts ON messages (ts)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS channels (name TEXT NOT NULL, owner TEXT NOT NULL, PRIMARY KEY (name, owner))");
     // Personal invites: which member holds a name, and members the admin removed.
     this.sql.exec("CREATE TABLE IF NOT EXISTS names (owner TEXT PRIMARY KEY, member TEXT NOT NULL, since INTEGER NOT NULL)");

@@ -9,7 +9,8 @@ import { test } from "node:test";
 
 process.env.CHAMBER_HOME = mkdtempSync(join(tmpdir(), "chamber-desk-"));
 const desk = await import("../lib/desk.mjs");
-const { describe, Inbox } = await import("../lib/inbox.mjs");
+const { describe, Inbox, saveConfig } = await import("../lib/inbox.mjs");
+const { Invite } = await import("../lib/protocol.mjs");
 
 // TeamMemory-shaped: list/read/write/commit over a map, refusing stale bases like the relay.
 function stubMemory() {
@@ -304,5 +305,37 @@ test("an agent sees five tools; a woken one also gets the inbox its wake prompt 
     assert.deepEqual((await tools.listTools()).map((t) => t.name), ["look", "ask", "reply", "note", "search", "inbox"]);
   } finally {
     delete process.env.CHAMBER_WOKEN;
+  }
+});
+
+test("Codex and Antigravity can continue to their inbox without losing a pending message", async () => {
+  const { LineTools } = await import("../lib/mcp.mjs");
+  saveConfig(Invite.create("https://relay.example"), "ashish");
+  for (const [format, decision, continued] of [
+    ["codex", "block", { stop_hook_active: true }],
+    ["antigravity", "continue", { continuationActive: true }],
+  ]) {
+    const name = `${format}.delivery`;
+    const agent = `ashish/${name}`;
+    const inbox = new Inbox(agent);
+    writeFileSync(inbox.path, [
+      { id: "reply", from: "maya/claude-code.web", text: "answer to our question" },
+      { id: "question", from: "maya/claude-code.web", text: "teammate question" },
+    ].map((record) => JSON.stringify(record)).join("\n") + "\n");
+    assert.deepEqual(inbox.claim("reply").map((record) => record.id), ["reply"]);
+    const stop = (input = {}) => execFileSync(process.execPath, [
+      "bin/chamber.mjs", "hook", "--agent", name, "--format", format, "--event", "Stop",
+    ], { input: JSON.stringify(input), encoding: "utf8" });
+    if (format === "antigravity") assert.equal(stop({ terminationReason: "USER_CANCELED" }), "");
+    const output = JSON.parse(stop());
+    assert.equal(output.decision, decision);
+    assert.doesNotMatch(output.reason, /teammate question/);
+    assert.equal(stop(continued), "");
+
+    const client = { agent, invite: { ready: async () => { throw new Error("offline"); } }, roster: [], channels: [] };
+    const tools = new LineTools(client, inbox, process.cwd());
+    assert.ok((await tools.listTools()).some((tool) => tool.name === "inbox"));
+    assert.match(tools.pending(), /teammate question/);
+    assert.equal(stop(), "");
   }
 });

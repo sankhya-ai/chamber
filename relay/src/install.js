@@ -29,6 +29,11 @@ import runner from "../../lib/runner.mjs";
 import search from "../../lib/search.mjs";
 import server from "../../lib/server.mjs";
 import wake from "../../lib/wake.mjs";
+import idleReplies from "../../lib/idle-replies.mjs";
+import localAgents from "../../lib/local.mjs";
+import rooms from "../../lib/rooms.mjs";
+import tools from "../../lib/tools.mjs";
+import repos from "../../lib/repos.mjs";
 import agentCli from "../../lib/agent-cli.mjs";
 import identity from "../../lib/identity.mjs";
 import epoch from "../../lib/epoch.mjs";
@@ -62,6 +67,11 @@ const FILES = {
   "lib/search.mjs": search,
   "lib/server.mjs": server,
   "lib/wake.mjs": wake,
+  "lib/idle-replies.mjs": idleReplies,
+  "lib/local.mjs": localAgents,
+  "lib/rooms.mjs": rooms,
+  "lib/tools.mjs": tools,
+  "lib/repos.mjs": repos,
   "lib/agent-cli.mjs": agentCli,
   "lib/identity.mjs": identity,
   "lib/epoch.mjs": epoch,

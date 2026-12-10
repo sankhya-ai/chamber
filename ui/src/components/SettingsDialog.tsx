@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { FileStorageSetup } from "@/components/FileStorageSetup";
 import { KIND, type BoardData } from "@/lib/board";
 import { cn } from "@/lib/utils";
+import { ICON } from "@/lib/logo";
 
 const STATUS_PRESETS = [
   { emoji: "💬", text: "In a code review" },
@@ -477,8 +478,8 @@ export function SettingsDialog({
 
                 <SettingsOptionGroup title="Session">
                   <SettingsOptionRow
-                    label={`Leave ${data?.chamber?.name || "this chamber"}`}
-                    description="Take this chamber off this Mac; your other chambers stay. Use your invite code to come back in."
+                    label={`Leave ${data?.chamber?.name || "this team"}`}
+                    description="Take this team off this Mac; your other teams stay. Use your invite code to come back in."
                   >
                     <Button
                       size="sm"
@@ -869,6 +870,13 @@ export function SettingsDialog({
             {tab === "about" && (
               <div className="space-y-5">
                 <SettingsSectionHeader title="About & Updates" description="Which Chamber this is, and getting the newest one." />
+                <div className="flex items-center gap-3">
+                  <img src={ICON} alt="" className="size-12 rounded-xl shadow-sm" />
+                  <div>
+                    <div className="text-base font-semibold">Chamber</div>
+                    <div className="text-xs text-muted-foreground">Your agents and your teammates' agents, in one place.</div>
+                  </div>
+                </div>
 
                 <SettingsOptionGroup title="Chamber">
                   <SettingsOptionRow label="Version" description={tauri ? "The Mac app checks for updates by itself shortly after it opens, then every few hours." : "Running from the Chamber repository."}>

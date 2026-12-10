@@ -642,6 +642,17 @@ async function main() {
       const title = original ? original.title : text.split("\n")[0].slice(0, 80);
       const thread = original ? original.thread || original.id : null;
       const branch = opts.branch || null;
+      const { deliver, dispatch, resolveLocal } = await import("../lib/local.mjs");
+      const local = resolveLocal(to, { from: client.agent, cwd: process.cwd() });
+      if (local) {
+        // One of your agents on this machine: straight into its inbox, no relay.
+        client.close();
+        const receipt = deliver({ from: client.agent, to: local, text, files, title, thread, replyTo: original?.id ?? null, branch });
+        inbox.sent(receipt, { to: local, text, title, files, replyTo: original?.id ?? null, branch });
+        const { note } = dispatch(receipt.record);
+        console.log(`Delivered to ${local} on this machine${note ? `: ${note}` : ""}.`);
+        return 0;
+      }
       const receipt = await client.send(to, text, { files, title, thread, replyTo: original?.id ?? null, branch });
       inbox.sent(receipt, { to, text, title, files, replyTo: original?.id ?? null, branch });
       console.log(receipt.held ? `Held for ${to} until they come online.` : `Delivered to ${receipt.delivered.join(", ")}.`);
@@ -768,6 +779,12 @@ async function main() {
     case "hook": {
       const { hook } = await import("../lib/hooks.mjs");
       return hook(opts.agent || "claude-code", { format: opts.format || "claude", event: opts.event || "" });
+    }
+    case "local-run": {
+      // The supervisor that sees your agents' tasks for one agent done (local.mjs); started on its own.
+      const { owner } = needConfig();
+      const { supervise } = await import("../lib/local.mjs");
+      return supervise(`${owner}/${opts.agent}`);
     }
     case "wait": {
       const { wait } = await import("../lib/hooks.mjs");

@@ -46,6 +46,7 @@ export interface Workspace {
 export interface Project {
   path: string; // "" for an agent with no folder (e.g. DeepSeek Harness)
   name: string;
+  repo?: string | null; // github.com/org/repo, when the folder is a clone of one
   agents: { agent: string; kind: string; online: boolean }[];
 }
 
@@ -68,6 +69,7 @@ export interface BoardData {
   me: string;
   admin: boolean;
   connected: boolean;
+  solo?: boolean; // just you: no relay, no team; your agents here still talk
   problem: string;
   verified?: boolean; // a verified chamber: signed by each member's own key, keys rotate on removal
   agents: Agent[];
@@ -77,9 +79,19 @@ export interface BoardData {
   removed?: string[]; // names the admin removed from the chamber
   quota?: import("./api").QuotaInfo | null;
   cards: Card[];
+  repos?: Repo[]; // your channels: one per folder your agents work in
   chamber?: { id: string; name: string }; // the chamber in use
   chambers?: ChamberSummary[]; // every chamber on this machine, like Slack's workspaces
   adding?: boolean; // adding another chamber: the onboarding can go back to the one you were in
+}
+
+/** A repo: one of your channels (lib/repos.mjs). */
+export interface Repo {
+  path: string;
+  name: string;
+  agents: string[];
+  last: number;
+  unread: boolean;
 }
 
 export interface ChamberSummary {
@@ -93,6 +105,11 @@ export interface ChamberSummary {
 
 /** What the main area shows. */
 export type View =
+  | { kind: "home" }
+  | { kind: "activity" }
+  | { kind: "agents" }
+  | { kind: "chat"; id: string }
+  | { kind: "room"; name: string }
   | { kind: "work" }
   | { kind: "inbox" }
   | { kind: "all" }
@@ -100,7 +117,9 @@ export type View =
   | { kind: "person"; owner: string }
   | { kind: "agent"; agent: string }
   | { kind: "project"; path: string }
-  | { kind: "memory" };
+  | { kind: "memory" }
+  | { kind: "repo"; path: string }
+  | { kind: "tool"; tool: string };
 
 export const STATUSES: { status: Status; label: string }[] = [
   { status: "waiting", label: "Waiting on you" },
@@ -155,6 +174,7 @@ export function people(data: BoardData | null): { owner: string; online: boolean
   for (const card of data.cards) for (const p of card.people) if (!p.startsWith("#") && p !== "*") seen.add(ownerOf(p));
   for (const c of data.channels) for (const m of c.members) seen.add(m);
   seen.delete(data.me);
+  seen.delete("chamber"); // Chamber's own notices (an overlap…), not a person: they show in Activity
   for (const r of data.removed ?? []) seen.delete(r);
   return [...seen].sort((a, b) => Number(online.has(b)) - Number(online.has(a)) || a.localeCompare(b)).map((owner) => ({ owner, online: online.has(owner) }));
 }
@@ -162,6 +182,11 @@ export function people(data: BoardData | null): { owner: string; online: boolean
 /** The cards a view shows (`projects` resolves a project view to its agents). */
 export function inView(cards: Card[], view: View, projects: Project[] = []): Card[] {
   switch (view.kind) {
+    case "home":
+    case "activity":
+    case "agents":
+    case "chat":
+    case "room":
     case "work":
       return [];
     case "inbox":
@@ -179,6 +204,8 @@ export function inView(cards: Card[], view: View, projects: Project[] = []): Car
       return cards.filter((c) => c.people.some((p) => agents.has(p)));
     }
     case "memory":
+    case "repo":
+    case "tool":
       return [];
   }
 }
@@ -186,19 +213,25 @@ export function inView(cards: Card[], view: View, projects: Project[] = []): Car
 /** Where a new message typed in a view goes. */
 export function addressFor(view: View): string {
   if (view.kind === "channel") return view.name;
-  if (view.kind === "project" || view.kind === "memory" || view.kind === "work") return "";
+  if (view.kind === "project" || view.kind === "memory" || view.kind === "work" || view.kind === "home" || view.kind === "room" || view.kind === "activity" || view.kind === "agents" || view.kind === "chat" || view.kind === "repo" || view.kind === "tool") return "";
   if (view.kind === "person") return `@${view.owner}`;
   if (view.kind === "agent") return view.agent;
   return "";
 }
 
 export function titleOf(view: View, me: string): string {
+  if (view.kind === "home" || view.kind === "activity") return "Activity";
+  if (view.kind === "agents") return "Agents";
+  if (view.kind === "chat") return "Chat";
+  if (view.kind === "room") return view.name;
   if (view.kind === "work") return "My team's work";
   if (view.kind === "inbox") return "Inbox";
   if (view.kind === "all") return "All talks";
   if (view.kind === "channel") return view.name;
   if (view.kind === "person") return cap(view.owner);
   if (view.kind === "memory") return "Memory";
+  if (view.kind === "repo") return "My work";
+  if (view.kind === "tool") return view.tool;
   if (view.kind === "project") return view.path.split("/").pop() || view.path;
   return who(view.agent, me);
 }

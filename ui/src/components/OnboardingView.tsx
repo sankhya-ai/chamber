@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ChamberIcon, relayHost } from "@/components/ChamberSwitcher";
 import { FileStorageSetup } from "@/components/FileStorageSetup";
 import { cn } from "@/lib/utils";
+import { ICON } from "@/lib/logo";
 
 // Every option is end-to-end encrypted: the relay, wherever it runs, stores only ciphertext.
 // Chamber Cloud (we run the relay) isn't open yet: shown, not choosable.
@@ -126,7 +127,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
   };
 
   const deploy = () =>
-    void run(() => api.cloudflareSetup(handle.trim() || undefined, project || undefined, storage, chamberName.trim() || undefined), "Couldn't create the chamber. Check your Cloudflare sign-in and try again.");
+    void run(() => api.cloudflareSetup(handle.trim() || undefined, project || undefined, storage, chamberName.trim() || undefined), "Couldn't create the team. Check your Cloudflare sign-in and try again.");
 
   // Back goes one step back; from something in flight (a sign-in, a deploy) it cancels that on the server
   // too, so it never finishes behind your back.
@@ -170,8 +171,9 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
     <div className="flex min-h-screen w-full items-center justify-center bg-background px-4 py-8">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-xl">
         <div className="mb-8 text-center">
+          <img src={ICON} alt="" className="mx-auto mb-3 size-16 rounded-2xl shadow-sm" />
           <h1 className="flex items-center justify-center gap-1.5 text-2xl font-bold tracking-tight">
-            chamber<span className="inline-block size-2 rounded-full bg-dot" />
+            chamber<span className="inline-block size-2 rounded-full bg-[var(--accent-strong)]" />
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">Your agents and your teammates' agents, in one place.</p>
         </div>
@@ -183,14 +185,14 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
         {step === "choose" && chambers.length && !adding ? (
           <div className="mb-6">
             <h2 className="text-sm font-semibold">Welcome back</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Choose a chamber to get started.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Choose a team to get started.</p>
             <div className="mt-3 divide-y overflow-hidden rounded-xl border">
               {chambers.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   disabled={loading}
-                  onClick={() => void run(() => api.switchChamber(c.id), "Couldn't open that chamber.")}
+                  onClick={() => void run(() => api.switchChamber(c.id), "Couldn't open that team.")}
                   className="flex w-full items-center gap-3 p-3 text-left transition hover:bg-muted/40"
                 >
                   <ChamberIcon name={c.name} size={36} />
@@ -205,7 +207,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
                 </button>
               ))}
             </div>
-            <p className="mt-6 text-xs font-medium text-muted-foreground">Or add another chamber</p>
+            <p className="mt-6 text-xs font-medium text-muted-foreground">Or add another team</p>
           </div>
         ) : null}
 
@@ -217,12 +219,21 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
 
         {step === "choose" ? (
           <div className="space-y-3">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void run(() => api.soloOnboarding(handle.trim() || undefined, project || undefined), "Couldn't start. Try again.")}
+              className="w-full rounded-2xl border-2 border-[var(--accent-ink)] bg-[var(--accent-fill)] p-4 text-left text-[var(--accent-ink)] transition hover:brightness-[1.03]"
+            >
+              <div className="font-medium">Just me, for now</div>
+              <p className="mt-1 text-xs opacity-80">Run and talk to your own agents (Claude Code, Codex, Antigravity…) on this machine. No team or server needed; add one any time.</p>
+            </button>
             <button type="button" onClick={() => setStep("create")} className="w-full rounded-xl border p-4 text-left transition hover:bg-muted/40">
-              <div className="font-semibold">Create a chamber</div>
+              <div className="font-semibold">Create a team</div>
               <p className="mt-1 text-xs text-muted-foreground">Start one for your team. You'll be its admin and can invite everyone.</p>
             </button>
             <button type="button" onClick={() => setStep("join")} className="w-full rounded-xl border p-4 text-left transition hover:bg-muted/40">
-              <div className="font-semibold">Join a chamber</div>
+              <div className="font-semibold">Join a team</div>
               <p className="mt-1 text-xs text-muted-foreground">Your admin sent you an invite code. Paste it and you're in.</p>
             </button>
           </div>
@@ -244,7 +255,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
               <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Optional. Defaults to your git name" className={input} />
             </div>
             <Button type="submit" disabled={loading || !invite.trim()} className="h-10 w-full gap-2 text-sm">
-              {loading ? <><Loader2 className="size-4 animate-spin" /> Joining…</> : <>Join chamber <ArrowRight className="size-4" /></>}
+              {loading ? <><Loader2 className="size-4 animate-spin" /> Joining…</> : <>Join team <ArrowRight className="size-4" /></>}
             </Button>
           </form>
         ) : null}
@@ -282,7 +293,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
               </div>
             ) : null}
             <Button type="submit" disabled={loading || (host === "server" && !relay.trim())} className="h-10 w-full gap-2 text-sm">
-              {loading ? <><Loader2 className="size-4 animate-spin" /> Creating your chamber…</> : host === "cloudflare" ? <>Continue <ArrowRight className="size-4" /></> : <>Create chamber <ArrowRight className="size-4" /></>}
+              {loading ? <><Loader2 className="size-4 animate-spin" /> Creating your team…</> : host === "cloudflare" ? <>Continue <ArrowRight className="size-4" /></> : <>Create team <ArrowRight className="size-4" /></>}
             </Button>
           </form>
         ) : null}
@@ -358,7 +369,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
           <div className="space-y-4">
             {back}
             <div>
-              <h2 className="text-sm font-semibold">Create your chamber</h2>
+              <h2 className="text-sm font-semibold">Create your team</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">This takes about a minute.</p>
             </div>
             <dl className="divide-y rounded-lg border text-xs">
@@ -390,7 +401,7 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
               </ol>
             ) : null}
             <Button type="button" onClick={deploy} disabled={loading} className="h-10 w-full gap-2 text-sm">
-              {loading ? <><Loader2 className="size-4 animate-spin" /> Creating your chamber…</> : <>Create chamber <ArrowRight className="size-4" /></>}
+              {loading ? <><Loader2 className="size-4 animate-spin" /> Creating your team…</> : <>Create team <ArrowRight className="size-4" /></>}
             </Button>
           </div>
         ) : null}

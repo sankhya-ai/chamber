@@ -28,6 +28,7 @@ export interface AgentTool {
 export interface WakeRule {
   who: "nobody" | "team" | string[];
   can: "answer" | "work";
+  idleReplies?: boolean;
 }
 
 export interface WakeEntry {
@@ -39,6 +40,7 @@ export interface WakeEntry {
   result: "woke" | "refused";
   reason?: string;
   can?: "answer" | "work";
+  idleReply?: boolean;
   ended?: number;
   code?: number | null;
 }
@@ -140,7 +142,105 @@ export interface AttachedFile {
   size: number;
 }
 
+/** One line of Activity (board.feed). */
+export interface FeedItem {
+  id: string;
+  kind: "running" | "done" | "failed" | "refused" | "message" | "draft";
+  draft?: string; // for kind "draft": the held answer's id
+  at: number;
+  agent: string | null;
+  from: string;
+  thread: string | null;
+  channel: string | null;
+  text: string;
+  title?: string;
+  reason: string;
+  local?: boolean;
+}
+
+/** A chamber: a room of people and agents (lib/rooms.mjs). */
+export interface GithubRepo {
+  repo: string; // github.com/org/repo
+  name: string; // Org/Repo as GitHub writes it
+  description: string;
+  private: boolean;
+}
+
+export interface Room {
+  name: string;
+  repo: string;
+  path: string;
+  purpose: string;
+  agents: string[];
+  people: string[];
+  joined: boolean;
+  count: number;
+  unread: boolean;
+  last: { by: string; text: string; ts: number } | null;
+  by: string;
+  created: number;
+}
+
+export interface RoomMessage {
+  id: string;
+  from: string;
+  by: string; // who said it: the agent an app posted for, else the sender
+  to: string;
+  text: string;
+  title?: string;
+  type?: string;
+  thread?: string;
+  reply_to?: string | null;
+  channel?: string;
+  ts: number;
+  dir: "in" | "out";
+  files: { name: string; size?: number; path?: string; error?: string }[];
+  reactions?: Record<string, string[]>;
+  toAll?: string[]; // said once to several agents
+}
+
+/** One of your agents on this machine and what it's doing (lib/local.mjs activity). */
+export interface AgentActivity {
+  agent: string;
+  name: string;
+  kind: string;
+  label: string; // the name you gave it, or ""
+  team: boolean; // registered with your team: teammates can reach it
+  missing?: boolean; // its folder was deleted or moved
+  ask: boolean; // "Ask me first": answers to teammates wait for your OK
+  project: string | null;
+  open: boolean;
+  state: "running" | "working" | "idle" | "closed";
+  canRun: boolean;
+  lastActive: number;
+  run: { id: string; message: string; from: string; channel: string | null; started: number; step: string } | null;
+}
+
 export const api = {
+  rooms: () => request<{ rooms: Room[] }>("/api/board/rooms"),
+  room: (name: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/rooms/${encodeURIComponent(name.replace(/^#/, ""))}${seen ? "?seen=1" : ""}`),
+  postRoom: (name: string, text: string, files: AttachedFile[] = [], thread?: string) =>
+    post<{ id: string; thread: string; offline: string; handed: { agent: string; how: string; note?: string }[] }>(`/api/board/rooms/${encodeURIComponent(name.replace(/^#/, ""))}`, { text, files, thread }),
+  cloneRepo: (repo: string, parent: string) => post<{ path: string }>("/api/board/github/clone", { repo, parent }),
+  githubRepos: () => request<{ repos: GithubRepo[]; problem: string }>("/api/board/github/repos"),
+  createRoom: (room: { name: string; repo?: string; path?: string; agents?: string[]; purpose?: string }) => post<{ room: Room }>("/api/board/rooms", room),
+  roomAgent: (name: string, agent: string, op: "add" | "remove" = "add") => post<{ room: Room }>("/api/board/rooms/agents", { name, agent, op }),
+  toolLog: (tool: string) => request<{ messages: (RoomMessage & { repo: string | null })[] }>(`/api/board/tool?tool=${encodeURIComponent(tool)}`),
+  repo: (path: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/repo?path=${encodeURIComponent(path)}${seen ? "&seen=1" : ""}`),
+  sayRepo: (path: string, text: string, files: AttachedFile[] = [], to: string[] = []) => post<{ handed: { agent: string; how: string; note?: string }[]; others: string[] }>("/api/board/repo", { path, text, files, to }),
+  direct: (other: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/direct?with=${encodeURIComponent(other)}${seen ? "&seen=1" : ""}`),
+  sayDirect: (to: string, text: string, files: AttachedFile[] = [], fresh = false) => post<{ id: string; thread: string; note?: string; held?: boolean }>("/api/board/direct", { to, text, files, fresh }),
+  agentKinds: () => request<{ kinds: { kind: string; label: string; installed: boolean }[] }>("/api/board/agents/kinds"),
+  newAgent: (kind: string, path: string, opts: { room?: string; label?: string; team?: boolean } = {}) => post<{ agent: string; installed: boolean }>("/api/board/agents/new", { kind, path, ...opts }),
+  setTool: (tool: string, meta: { team?: boolean; ask?: boolean }) => post<{ tool: { team?: boolean; ask?: boolean } }>("/api/board/tools", { tool, ...meta }),
+  removeAgent: (agent: string) => post<{ ok: boolean }>("/api/board/agents/remove", { agent }),
+  foundAgents: () => request<{ found: { kind: string; project: string; pid: number }[] }>("/api/board/agents/found"),
+  ignoreFound: (kind: string, project: string) => post<{ ok: boolean }>("/api/board/agents/found/ignore", { kind, project }),
+  agentMeta: (agent: string, meta: { label?: string; team?: boolean; ask?: boolean }) => post<{ meta: { label?: string; team?: boolean } }>("/api/board/agents/meta", { agent, ...meta }),
+  soloOnboarding: (as?: string, project?: string) => post<{ ok: boolean; owner: string; solo: boolean }>("/api/board/onboarding/solo", { as, project }),
+  feed: () => request<{ items: FeedItem[] }>("/api/board/feed"),
+  settleDraft: (id: string, op: "send" | "discard", text?: string) => post<{ ok: boolean; sent: boolean }>(`/api/board/drafts/${id}`, { op, text }),
+  activity: () => request<{ mine: AgentActivity[]; online: string[] }>("/api/board/activity"),
   board: () => request<BoardData>("/api/board"),
   session: () => request<{ token: string; me: string }>("/api/board/session"),
   talk: (id: string) => request<Talk>(`/api/board/talks/${encodeURIComponent(id)}?seen=1`), // opening a talk marks it read
@@ -148,6 +248,7 @@ export const api = {
     post<{ id: string; thread: string; held?: boolean; wake?: { woke: boolean; reason?: string } }>(`/api/board/talks/${encodeURIComponent(id)}`, { to, text, files }),
   startTalk: (to: string, text: string, title: string, files: AttachedFile[] = []) =>
     post<{ id: string; thread: string; held?: boolean; wake?: { woke: boolean; reason?: string } }>("/api/board/talks", { to, text, title, files }),
+  deleteTalk: (id: string) => request<{ ok: boolean }>(`/api/board/talks/${encodeURIComponent(id)}`, { method: "DELETE" }),
   markDone: (id: string, done = true) => post<{ ok: boolean; done: boolean }>(`/api/board/talks/${encodeURIComponent(id)}/done`, { done }),
   channel: (op: "join" | "leave" | "add", name: string, owner?: string) => post<{ ok: boolean; channel: string }>("/api/board/channels", { op, name, owner }),
   addWorkspace: (path: string) => post<{ output: string }>("/api/board/workspaces", { path }),

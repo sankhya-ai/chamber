@@ -184,8 +184,9 @@ export function WakeLog({ wake }: { wake: ReturnType<typeof useWake> }) {
               <span className="font-medium">{e.from}</span> → {e.agent.split("/")[1]}
               <span className="ml-1.5 text-muted-foreground">{new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
               {e.result === "refused" ? <p className="truncate text-[11px] text-muted-foreground">{e.reason}</p> : null}
+              {e.idleReply ? <p className="text-[11px] text-muted-foreground">{!e.ended ? "Preparing an idle reply" : e.code === 0 ? "Sent an idle reply" : e.reason || "No idle reply sent"}</p> : null}
             </div>
-            {e.result === "woke" ? (
+            {e.result === "woke" && !e.idleReply ? (
               <button type="button" onClick={() => setWatching(e)} className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
                 <Eye className="size-3" /> {e.ended ? "See what it did" : "Watch"}
               </button>

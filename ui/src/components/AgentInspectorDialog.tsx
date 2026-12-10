@@ -56,7 +56,7 @@ export function AgentInspectorDialog({
     setConfirming(null);
     try {
       await api.removeWorkspace(p.path);
-      setNote(`Removed ${p.name} from the chamber.`);
+      setNote(`Removed ${p.name} from your team.`);
       onChanged();
     } catch (e: any) {
       setNote(e?.message || "Failed to remove folder");
@@ -130,7 +130,7 @@ export function AgentInspectorDialog({
 
             {!projects.length ? (
               <div className="rounded-lg border border-dashed p-6 text-center text-xs text-muted-foreground">
-                No folders yet. Add a project folder to put its coding agents in the chamber.
+                No folders yet. Add a project folder to put its coding agents on your team.
               </div>
             ) : (
               <ul className="divide-y rounded-xl border">
@@ -163,12 +163,22 @@ export function AgentInspectorDialog({
                               <Button size="sm" variant="ghost" onClick={() => setConfirming(null)} className="h-7 px-2 text-xs">Keep</Button>
                             </span>
                           ) : (
-                            <button type="button" onClick={() => setConfirming(p.path)} aria-label={`Remove ${p.name} from the chamber`} title="Remove from the chamber" className="shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                            <button type="button" onClick={() => setConfirming(p.path)} aria-label={`Remove ${p.name} from your team`} title="Remove from your team" className="shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
                               <Trash2 className="size-3.5" />
                             </button>
                           )
                         ) : null}
                       </div>
+                      {p.agents.filter((a) => mine.includes(a.agent) && ["codex", "antigravity"].includes(a.kind)).map((a) => {
+                        const rule = wake.rules[a.agent] ?? { who: "team", can: "answer" };
+                        return (
+                          <label key={a.agent} className="flex items-start gap-2 pl-5 text-xs text-muted-foreground">
+                            <input type="checkbox" className="mt-0.5 accent-primary" checked={rule.idleReplies === true}
+                              onChange={(e) => void wake.save([a.agent], { ...rule, idleReplies: e.target.checked })} />
+                            <span>{KIND[a.kind]} can answer direct messages while idle using its Chamber desk</span>
+                          </label>
+                        );
+                      })}
                       {mine.length && !sameEverywhere ? <div className="pl-5"><WakePeople wake={wake} agents={mine} /></div> : null}
                     </li>
                   );

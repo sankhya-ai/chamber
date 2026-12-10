@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { MARK } from "@/lib/logo";
 
 /** A chamber's mark, like a Slack workspace icon: its initials on a colour of its own. */
 export function ChamberIcon({ name, size = 28, className }: { name: string; size?: number; className?: string }) {
@@ -41,7 +42,7 @@ export function ChamberSwitcher({ data, onChanged }: { data: BoardData | null; o
   const [busy, setBusy] = useState(false);
   const chambers = data?.chambers ?? [];
   const current = chambers.find((c) => c.active);
-  const name = data?.chamber?.name || current?.name || "chamber";
+  const name = data?.chamber?.name || current?.name || "team";
   const others = chambers.filter((c) => !c.active);
 
   const go = async (work: () => Promise<unknown>) => {
@@ -66,9 +67,10 @@ export function ChamberSwitcher({ data, onChanged }: { data: BoardData | null; o
         <button
           type="button"
           disabled={busy}
+          style={data ? undefined : { visibility: "hidden" }}
           className="flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ChamberIcon name={name} size={24} />
+          <img src={MARK} alt="Chamber" className="h-6 w-8 shrink-0 object-contain dark:drop-shadow-[0_0_1px_rgba(255,255,255,0.6)]" />
           <span className="truncate text-[15px] font-semibold tracking-tight">{name}</span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
@@ -94,7 +96,7 @@ export function ChamberSwitcher({ data, onChanged }: { data: BoardData | null; o
             ) : (
               <div className="flex items-center gap-1.5">
                 <span className="truncate text-sm font-semibold">{name}</span>
-                <button type="button" aria-label="Rename this chamber" title="Rename" onClick={() => setRenaming(name)} className="text-muted-foreground hover:text-foreground">
+                <button type="button" aria-label="Rename this team" title="Rename" onClick={() => setRenaming(name)} className="text-muted-foreground hover:text-foreground">
                   <Pencil className="size-3" />
                 </button>
               </div>
@@ -123,7 +125,7 @@ export function ChamberSwitcher({ data, onChanged }: { data: BoardData | null; o
           <span className="inline-flex size-8 items-center justify-center rounded-lg border bg-muted/40">
             <Plus className="size-4" />
           </span>
-          <span className="text-sm">Add a chamber</span>
+          <span className="text-sm">Add a team</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
