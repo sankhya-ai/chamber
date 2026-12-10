@@ -212,7 +212,7 @@ async function main() {
       return 0;
     }
     case "new": {
-      if (!opts.relay) throw new LineError("chamber new --relay https://<your relay>   (or --relay cloud for Chamber Cloud)");
+      if (!opts.relay) throw new LineError("chamber new --relay https://<your relay>   (or chamber deploy, to make one on your Cloudflare account)");
       const { claimRelay } = await import("../lib/admin.mjs");
       // "cloud": Chamber Cloud, the hosted relay (no Cloudflare account; a 7-day trial, then a seat per teammate).
       const relay = opts.relay === "cloud" ? (await import("../lib/server.mjs")).CHAMBER_CLOUD_RELAY : opts.relay;

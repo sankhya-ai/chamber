@@ -182,6 +182,8 @@ export interface Room {
 }
 
 export interface RoomMessage {
+  /** In a talk view: this message answers another (reply_to is cleared there, so it isn't quoted). */
+  answers?: boolean;
   id: string;
   from: string;
   by: string; // who said it: the agent an app posted for, else the sender

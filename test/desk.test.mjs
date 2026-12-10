@@ -151,6 +151,21 @@ test("two agents in one checkout share its uncommitted files: only what each edi
   assert.deepEqual(desk.overlap(claude, { ...codex, checkout: "elsewhere" }), ["lib/mcp.mjs"], "another clone's uncommitted files still count");
 });
 
+test("a new commit is published at once, not after the usual gap: it's what makes answers stale", async () => {
+  const mine = repo("zoe");
+  const { dir: theirs, git } = cloneOf(mine, "yash");
+  const memory = stubMemory();
+  const yash = new desk.DeskKeeper({ agent: "yash/claude-code.chamber", cwd: theirs, memory });
+  desk.record("yash/claude-code.chamber", "UserPromptSubmit", { cwd: theirs, prompt: "paise everywhere" });
+  const now = Date.now();
+  assert.equal(await yash.publish({ now }), true);
+  writeFileSync(join(theirs, "README.md"), "edited\n");
+  assert.equal(await yash.publish({ now: now + 1000 }), false, "an edit waits for the gap");
+  git("commit", "-qam", "readme: paise");
+  assert.equal(await yash.publish({ now: now + 2000 }), true, "a commit doesn't");
+  assert.match(memory.files.get("desks/yash/claude-code.chamber.md").text, /readme: paise/);
+});
+
 test("a harness's own prompts (task results, hook feedback) never become the desk's task", () => {
   const dir = repo("quinn");
   const agent = "quinn/claude-code.x";
