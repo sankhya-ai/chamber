@@ -6,6 +6,7 @@ import { nameOf } from "@/components/ChamberView";
 import { api, type FeedItem } from "@/lib/api";
 import { ago, type BoardData, type View } from "@/lib/board";
 import { agentLabel, cap } from "@/lib/look";
+import { onChange } from "@/lib/live";
 import { cn } from "@/lib/utils";
 
 const greeting = () => {
@@ -17,14 +18,25 @@ const greeting = () => {
 export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }: { data: BoardData | null; pendingGates: number; onView: (view: View) => void; onGates: () => void; onNewChat: () => void }) {
   const me = data?.me ?? "";
   const [items, setItems] = useState<FeedItem[] | null>(null);
+  const [week, setWeek] = useState("");
+  const [friday, setFriday] = useState(false);
   useEffect(() => {
     let alive = true;
-    const load = () => api.feed().then((r) => alive && setItems((prev) => (JSON.stringify(prev) === JSON.stringify(r.items) ? prev : r.items)), () => alive && setItems((p) => p ?? []));
+    const load = () =>
+      api.feed().then(
+        (r) => {
+          if (!alive) return;
+          setItems((prev) => (JSON.stringify(prev) === JSON.stringify(r.items) ? prev : r.items));
+          setWeek(r.week ?? "");
+          setFriday(Boolean(r.friday));
+        },
+        () => alive && setItems((p) => p ?? []),
+      );
     void load();
-    const timer = setInterval(() => void load(), 4000);
+    const stop = onChange(["messages", "activity", "desks"], () => void load());
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, []);
 
@@ -52,7 +64,14 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
         <h1 className="text-[2.5rem] leading-none font-extrabold tracking-[-0.03em]">
           {greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
         </h1>
-        <p className="mt-3 text-body text-text-subtle">What your agents did, and what needs you.</p>
+        {friday && week ? (
+          <div className="sticker mt-6 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-[var(--accent-ink)]">
+            <p className="text-label font-semibold">Your week with Chamber</p>
+            <p className="mt-1 text-body">{week.replace(/^This week: /, "")}</p>
+          </div>
+        ) : (
+          <p className="mt-3 text-body text-text-subtle">{week || "What your agents did, and what needs you."}</p>
+        )}
 
         {drafts.map((d) => (
           <DraftCard key={d.id} item={d} me={me} onSettle={settle} />

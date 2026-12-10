@@ -192,13 +192,16 @@ export function SettingsDialog({
   const [copiedRelay, setCopiedRelay] = useState(false);
   const [inviteCommand, setInviteCommand] = useState("");
   const [savedNote, setSavedNote] = useState("");
-  const [compactTimeline, setCompactTimeline] = useState(false);
-  const [alertGates, setAlertGates] = useState(true);
-  const [alertObligations, setAlertObligations] = useState(true);
+  const [remindMe, setRemindMe] = useState<boolean | null>(null);
+  const [shareAnswers, setShareAnswers] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (open) api.settings().then((s) => (setRemindMe(s.remindMe), setShareAnswers(s.shareAnswers)), () => (setRemindMe(true), setShareAnswers(true)));
+  }, [open]);
   const [defaultHarness, setDefaultHarness] = useState<"claude" | "antigravity" | "codex">("claude");
   const [approvalGateEnabled, setApprovalGateEnabled] = useState(true);
   // File storage (R2): whether the relay has it, and the admin's flow for turning it on.
   const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const [relayUpdate, setRelayUpdate] = useState({ busy: "", error: "" });
   const [storageSetup, setStorageSetup] = useState(false);
   const [r2, setR2] = useState<R2Status | null>(null);
   const [r2Checking, setR2Checking] = useState(false);
@@ -564,34 +567,33 @@ export function SettingsDialog({
                       onChange={(val) => onToggleTheme?.(val === "dark")}
                     />
                   </SettingsOptionRow>
-                  <SettingsOptionRow
-                    label="Compact Density"
-                    description="Reduce vertical padding across channel message rows."
-                  >
-                    <ToggleSwitch
-                      checked={compactTimeline}
-                      onChange={setCompactTimeline}
-                    />
-                  </SettingsOptionRow>
                 </SettingsOptionGroup>
 
-                <SettingsOptionGroup title="Notifications">
+                <SettingsOptionGroup title="Your agents and the team">
                   <SettingsOptionRow
-                    label="Approval Gate Alerts"
-                    description="Notify when an agent requires human sign-off on code changes."
+                    label="Remind me about messages to me"
+                    description="When a teammate writes to you and you haven't opened or answered it for 10 minutes, the agent you're working with mentions it once, and can draft your reply."
                   >
                     <ToggleSwitch
-                      checked={alertGates}
-                      onChange={setAlertGates}
+                      checked={remindMe ?? true}
+                      disabled={remindMe === null}
+                      onChange={(on) => {
+                        setRemindMe(on);
+                        api.saveSettings({ remindMe: on }).then((s) => setRemindMe(s.remindMe), () => setRemindMe(!on));
+                      }}
                     />
                   </SettingsOptionRow>
                   <SettingsOptionRow
-                    label="Task Resolutions"
-                    description="Notify when a delegated obligation is marked ready for review."
+                    label="Share my agents' answers with the team"
+                    description="An answer your agent gives a teammate's agent is kept, so the next agent that asks the same thing gets it at once, until a file it rests on changes. Nobody's agent is woken to say it twice."
                   >
                     <ToggleSwitch
-                      checked={alertObligations}
-                      onChange={setAlertObligations}
+                      checked={shareAnswers ?? true}
+                      disabled={shareAnswers === null}
+                      onChange={(on) => {
+                        setShareAnswers(on);
+                        api.saveSettings({ shareAnswers: on }).then((s) => setShareAnswers(s.shareAnswers), () => setShareAnswers(!on));
+                      }}
                     />
                   </SettingsOptionRow>
                 </SettingsOptionGroup>
@@ -628,6 +630,43 @@ export function SettingsDialog({
                     </div>
                   </SettingsOptionRow>
                 </SettingsOptionGroup>
+
+                {storage?.relay && storage.expected && storage.relay < storage.expected ? (
+                  <SettingsOptionGroup title="Relay version">
+                    <SettingsOptionRow
+                      label={`Relay v${storage.relay}, this app expects v${storage.expected}`}
+                      description={
+                        relayUpdate.error ||
+                        relayUpdate.busy ||
+                        (storage.admin
+                          ? storage.cloudflare
+                            ? "An older relay can drop features teammates' newer apps rely on. Updating keeps every message, member and key."
+                            : "Update it by running vm.sh on your server again."
+                          : "Ask your chamber's admin to update the relay from their Settings.")
+                      }
+                    >
+                      {storage.admin && storage.cloudflare ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={Boolean(relayUpdate.busy)}
+                          className="h-8 text-xs"
+                          onClick={() => {
+                            setRelayUpdate({ busy: "Updating your relay… (about a minute)", error: "" });
+                            api.updateRelay().then(
+                              () => (setRelayUpdate({ busy: "", error: "" }), api.storage().then(setStorage, () => undefined)),
+                              (err) => setRelayUpdate({ busy: "", error: err?.message || "Couldn't update the relay." }),
+                            );
+                          }}
+                        >
+                          {relayUpdate.busy ? <Loader2 className="size-3.5 animate-spin" /> : "Update relay"}
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-xs text-muted-foreground">Out of date</Badge>
+                      )}
+                    </SettingsOptionRow>
+                  </SettingsOptionGroup>
+                ) : null}
 
                 <SettingsOptionGroup title="File Storage">
                   <SettingsOptionRow

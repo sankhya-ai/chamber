@@ -1,4 +1,5 @@
 import { Check, ChevronDown, FolderGit2, FolderPlus, X } from "lucide-react";
+import { onChange } from "../lib/live";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
@@ -48,10 +49,10 @@ export function WorkView({ path, repos, data, activity, onChanged, onFilter, onN
         () => alive && setMessages((prev) => prev ?? []),
       );
     void load(true);
-    const timer = setInterval(() => void load(!document.hidden), 2500);
+    const stop = onChange(["messages", "activity"], () => void load(!document.hidden));
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [path]);
   useEffect(() => {

@@ -57,7 +57,7 @@ import { guide } from "./guide.js";
 import { install } from "./install.js";
 
 /** Bumped when the relay changes, so a client can tell which code answered. */
-const RELAY_VERSION = 10;
+const RELAY_VERSION = 11;
 const TICKET = /^[0-9a-f]{32}$/;
 const TICKET_MAX_MS = 7 * 24 * 3600 * 1000;
 const RETENTION_MS = 30 * 24 * 3600 * 1000;

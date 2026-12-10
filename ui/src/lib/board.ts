@@ -261,6 +261,12 @@ export function ago(ts: number, now = Date.now()): string {
   return `${Math.round(s / 86400)}d`;
 }
 
+/** "just now", "5m ago": ago() as a phrase (ago() alone says "now", which can't take "ago"). */
+export function agoPhrase(ts: number, now = Date.now()): string {
+  const a = ago(ts, now);
+  return a === "now" ? "just now" : `${a} ago`;
+}
+
 /** A stable, quiet avatar colour per person. */
 export function hue(name: string): number {
   let h = 0;

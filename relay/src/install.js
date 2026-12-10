@@ -21,6 +21,11 @@ import coordination from "../../lib/coordination.mjs";
 import contracts from "../../lib/contracts.mjs";
 import decisions from "../../lib/decisions.mjs";
 import desk from "../../lib/desk.mjs";
+import answers from "../../lib/answers.mjs";
+import progress from "../../lib/progress.mjs";
+import live from "../../lib/live.mjs";
+import stats from "../../lib/stats.mjs";
+import profile from "../../lib/profile.mjs";
 import deploy from "../../lib/deploy.mjs";
 import dreamLib from "../../lib/dream.mjs";
 import harnesses from "../../lib/harnesses.mjs";
@@ -59,6 +64,11 @@ const FILES = {
   "lib/contracts.mjs": contracts,
   "lib/decisions.mjs": decisions,
   "lib/desk.mjs": desk,
+  "lib/answers.mjs": answers,
+  "lib/progress.mjs": progress,
+  "lib/live.mjs": live,
+  "lib/stats.mjs": stats,
+  "lib/profile.mjs": profile,
   "lib/deploy.mjs": deploy,
   "lib/dream.mjs": dreamLib,
   "lib/harnesses.mjs": harnesses,

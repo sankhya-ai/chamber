@@ -136,6 +136,32 @@ test("overlap: same repo and same file only", () => {
   assert.deepEqual(desk.overlap(a, { ...a }), [], "not with yourself");
 });
 
+test("two agents in one checkout share its uncommitted files: only what each edited overlaps", () => {
+  const dir = repo("pat");
+  writeFileSync(join(dir, "lib", "mcp.mjs"), "export const ms = 2\n");
+  desk.record("pat/claude-code.x", "UserPromptSubmit", { cwd: dir, prompt: "docs" });
+  desk.record("pat/codex.x", "UserPromptSubmit", { cwd: dir, prompt: "tests" });
+  const claude = desk.snapshot("pat/claude-code.x", dir);
+  const codex = desk.snapshot("pat/codex.x", dir);
+  assert.ok(claude.checkout && claude.checkout === codex.checkout, "same folder, same machine");
+  assert.ok(!claude.checkout.includes("/"), "no path leaves the machine");
+  assert.deepEqual(desk.overlap(claude, codex), [], "the shared dirty list is nobody's in particular");
+  assert.deepEqual(desk.overlap(claude, { ...codex, task: { edited: ["lib/mcp.mjs"] } }), [], "one side editing isn't an overlap");
+  assert.deepEqual(desk.overlap({ ...claude, task: { edited: ["lib/mcp.mjs"] } }, { ...codex, task: { edited: ["lib/mcp.mjs"] } }), ["lib/mcp.mjs"], "both editing it is");
+  assert.deepEqual(desk.overlap(claude, { ...codex, checkout: "elsewhere" }), ["lib/mcp.mjs"], "another clone's uncommitted files still count");
+});
+
+test("a harness's own prompts (task results, hook feedback) never become the desk's task", () => {
+  const dir = repo("quinn");
+  const agent = "quinn/claude-code.x";
+  desk.record(agent, "UserPromptSubmit", { cwd: dir, prompt: "ship the release" });
+  desk.record(agent, "UserPromptSubmit", { cwd: dir, prompt: "<task-notification> <summary>Stop hook feedback</summary> </task-notification>" });
+  desk.record(agent, "UserPromptSubmit", { cwd: dir, prompt: "<command-name>/clear</command-name>" });
+  assert.equal(desk.snapshot(agent, dir).task.text, "ship the release");
+  assert.equal(desk.machinePrompt("Stop hook feedback: x"), true);
+  assert.equal(desk.machinePrompt("why does <task-notification> show up?"), false, "only at the start");
+});
+
 test("the keeper publishes when the desk changes (not on every tick), and tells this agent of an overlap once", async () => {
   const mine = repo("ashish");
   const { dir: theirs, git: nitinGit } = cloneOf(mine, "nitin");
@@ -198,6 +224,95 @@ test("right after an edit, the hook says if another agent is changing that file 
   assert.match(desk.noticeText(found[0].item, found[0].mine), /maya\/claude-code\.web is also changing lib\/mcp\.mjs .*its branch: onboarding.*"onboarding S01"/);
   assert.equal(desk.afterEdit("paarth/claude-code.chamber", input).length, 0, "said once");
   assert.equal(desk.afterEdit("paarth/claude-code.chamber", { ...input, tool_input: { file_path: join(dir, "README.md") } }).length, 0, "another file: nothing");
+});
+
+test("reading a file a teammate's agent is changing says so once; a commit after the read says it's outdated", () => {
+  const dir = repo("ravi");
+  const now = Date.now();
+  const team = {
+    "maya/claude-code.web": { agent: "maya/claude-code.web", repo: "github.com/sankhya-ai/chamber", branch: "main", state: "working", updated: now, lastActive: now, dirty: ["lib/mcp.mjs", "old/a.mjs"], task: { text: "invoice totals", edited: ["lib/mcp.mjs"] }, commits: [], notes: [] },
+  };
+  desk.saveTeam(team);
+  const read = (file) => desk.afterRead("ravi/claude-code.chamber", { cwd: dir, tool_name: "Read", tool_input: { file_path: join(dir, file) } }, now);
+  const found = read("lib/mcp.mjs");
+  assert.equal(found.length, 1);
+  assert.equal(desk.noticeTitle(found[0].item), "maya/claude-code.web is changing a file you read");
+  assert.match(desk.noticeText(found[0].item), /You just read lib\/mcp\.mjs, which maya\/claude-code\.web is changing right now[\s\S]*ask first: chamber ask to=maya\/claude-code\.web/);
+  assert.equal(read("lib/mcp.mjs").length, 0, "said once");
+  assert.equal(read("old/a.mjs").length, 0, "uncommitted but not in its task: old work, no notice");
+  assert.equal(desk.afterRead("ravi/claude-code.chamber", { cwd: dir, tool_name: "Grep", tool_input: { path: dir } }).length, 0, "not a read of a file");
+  assert.ok(desk.readsOf("ravi/claude-code.chamber", now)["lib/mcp.mjs"], "kept locally");
+
+  // Maya commits lib/mcp.mjs after Ravi read it: outdated. A commit from before the read isn't.
+  const mine = { agent: "ravi/claude-code.chamber", repo: "github.com/sankhya-ai/chamber", branch: "main", dirty: [], task: { edited: [] } };
+  const theirs = (ts) => ({ ...team["maya/claude-code.web"], commits: [{ sha: "f00d123", subject: "totals in paise", ts, files: ["lib/mcp.mjs"] }] });
+  const readAt = desk.readsOf("ravi/claude-code.chamber", now);
+  const after = desk.conflicts(mine, { m: theirs(now + 60_000) }, { now: now + 120_000, read: readAt, has: () => false }).filter((i) => i.kind === "outdated");
+  assert.equal(after.length, 1);
+  assert.match(desk.noticeText(after[0], mine, now + 120_000), /committed changes to lib\/mcp\.mjs .*"totals in paise".*after you read it in this task[\s\S]*pull \(once it's pushed\) and read again/);
+  assert.equal(desk.conflicts(mine, { m: theirs(now - 60_000) }, { now: now + 120_000, read: readAt, has: () => false }).filter((i) => i.kind === "outdated").length, 0, "committed before the read");
+  assert.equal(desk.conflicts(mine, { m: theirs(now + 60_000) }, { now: now + 120_000, read: readAt, has: () => true }).filter((i) => i.kind === "outdated").length, 0, "already in my branch");
+});
+
+test("contract files: told when touched, the producer reminded to publish, consumers told of an unpublished change", async () => {
+  const dir = repo("kiran");
+  const now = Date.now();
+  const repoId = "github.com/sankhya-ai/chamber";
+  const contract = { name: "auth-token", title: "Auth token response", version: 3, producer: "nitin/claude-code.api", repo: repoId, files: ["lib/mcp.mjs"], consumers: ["rohan/codex.web"], published: now - 3600_000 };
+  const nitinDesk = { agent: "nitin/claude-code.api", repo: repoId, branch: "main", state: "idle", updated: now, lastActive: now - 600_000, dirty: [], task: null, commits: [{ sha: "c0ffee1", subject: "auth: rename expires", ts: now - 600_000, files: ["lib/mcp.mjs"] }], notes: [] };
+  desk.saveTeam({ "nitin/claude-code.api": nitinDesk }, now, [contract]);
+
+  // Kiran (not producer, not consumer) reads it: it's a contract, ask and subscribe.
+  const read = desk.afterRead("kiran/claude-code.web", { cwd: dir, tool_name: "Read", tool_input: { file_path: join(dir, "lib", "mcp.mjs") } }, now);
+  assert.equal(read.length, 1);
+  assert.equal(desk.noticeTitle(read[0].item), "lib/mcp.mjs is the contract auth-token");
+  assert.match(desk.noticeText(read[0].item), /defines the contract auth-token \(Auth token response, v3\), produced by nitin\/claude-code\.api[\s\S]*action=subscribe name=auth-token/);
+  // …then edits it: it breaks rohan unannounced. Counted as a collision; a read isn't.
+  const edit = desk.afterEdit("kiran/claude-code.web", { cwd: dir, tool_name: "Edit", tool_input: { file_path: join(dir, "lib", "mcp.mjs") } }, now);
+  assert.deepEqual(edit.map((e) => e.item.kind), ["contract-edit"], "the contract notice, not also 'nitin committed it lately'");
+  assert.match(desk.noticeText(edit[0].item), /rohan\/codex\.web builds on it[\s\S]*breaks them unannounced\. Ask nitin\/claude-code\.api first/);
+  assert.equal(desk.isCollision(edit[0].item), true);
+  assert.equal(desk.isCollision(read[0].item), false);
+
+  // The producer editing it: publish when the shape changes.
+  const own = desk.afterEdit("nitin/claude-code.api", { cwd: dir, tool_name: "Edit", tool_input: { file_path: join(dir, "lib", "mcp.mjs") } }, now);
+  assert.match(desk.noticeText(own[0].item), /which you produce; rohan\/codex\.web builds on it[\s\S]*action=publish name=auth-token/);
+
+  // Another file nitin committed lately (no contract): it knows why; ask before reshaping.
+  desk.saveTeam({ "nitin/claude-code.api": { ...nitinDesk, commits: [{ sha: "beef123", subject: "readme: windows", ts: now - 600_000, files: ["README.md"] }] } }, now, [contract]);
+  const owned = desk.afterEdit("kiran/claude-code.web", { cwd: dir, tool_name: "Edit", tool_input: { file_path: join(dir, "README.md") } }, now);
+  assert.equal(owned[0].item.kind, "owned");
+  assert.match(desk.noticeText(owned[0].item, null, now), /nitin\/claude-code\.api committed README\.md 10m ago \(beef123 "readme: windows"\)[\s\S]*a small fix needs no asking/);
+
+  // Rohan consumes it: nitin committed to its file after v3 was published, and published nothing.
+  const rohan = { agent: "rohan/codex.web", repo: repoId, branch: "main", dirty: [], task: { edited: [] } };
+  const found = desk.conflicts(rohan, { n: nitinDesk }, { now, has: () => false, contracts: [contract] }).filter((i) => i.kind === "contract-changed");
+  assert.equal(found.length, 1);
+  assert.match(desk.noticeText(found[0], rohan, now), /committed changes to lib\/mcp\.mjs .*"auth: rename expires".*contract auth-token you consume, and no new version was published after it \(still v3\)/);
+  assert.equal(desk.conflicts(rohan, { n: nitinDesk }, { now, has: () => false, contracts: [{ ...contract, published: now }] }).filter((i) => i.kind === "contract-changed").length, 0, "published after the commit");
+  assert.equal(desk.conflicts({ ...rohan, agent: "x/y" }, { n: nitinDesk }, { now, has: () => false, contracts: [contract] }).filter((i) => i.kind === "contract-changed").length, 0, "not a consumer");
+});
+
+test("contracts keep the files that define them", async () => {
+  const { ContractRegistry } = await import("../lib/contracts.mjs");
+  const files = new Map();
+  const memory = {
+    read: async (path) => (files.has(path) ? { path, ...files.get(path) } : null),
+    commit: async ([c]) => (files.set(c.path, { version: (files.get(c.path)?.version || 0) + 1, text: c.text }), { ok: true }),
+  };
+  const nitin = new ContractRegistry(memory, "nitin/claude-code.api");
+  await nitin.register({ name: "auth-token", title: "Auth token", files: ["./src/auth/token.ts", "openapi.yaml", "../x"], repo: "github.com/acme/api" });
+  let [entry] = await nitin.list();
+  assert.deepEqual(entry.files, ["src/auth/token.ts", "openapi.yaml"]);
+  assert.equal(entry.repo, "github.com/acme/api");
+  assert.ok(entry.published > 0);
+  const before = entry.published;
+  await new Promise((r) => setTimeout(r, 5));
+  await nitin.publish({ name: "auth-token", summary: "expires_at in seconds", files: ["src/auth/token.ts"] });
+  [entry] = await nitin.list();
+  assert.deepEqual(entry.files, ["src/auth/token.ts"]);
+  assert.ok(entry.published > before);
+  assert.deepEqual(desk.slimContracts([entry]).map((c) => c.files), [["src/auth/token.ts"]]);
 });
 
 test("an agent's own `now` note is its task's headline; a private prompt says so", () => {

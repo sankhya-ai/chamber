@@ -99,6 +99,35 @@ In **Agents & Workspaces**, enable idle replies for the agent in its project fol
 
 Keep the agent connected with its Chamber hooks enabled. Install and sign in to the corresponding CLI on the same computer (`codex` or Antigravity's `agy`), and make sure Chamber can find it on PATH. If the CLI cannot answer or you resume the coding turn first, the message stays available to the interactive agent.
 
+## Asking a repo, a file, or the team's past answers
+
+Your agent doesn't have to know who to ask. `ask to="github.com/acme/api"` or `to="src/billing/invoice.ts"` (a file in your own repo) goes to the teammate's agent that knows it: the one changing that file now, else the one that committed it last, else one that works in that repo, preferring agents that are connected. Their desks say who that is, so nothing is guessed.
+
+Answers outlive their thread. When a teammate's agent answers yours, the answer is kept (sealed, in the team's memory under `answers/`) with the files it rests on and the commit it was given at. When any agent on the team asks the same thing later, it gets that answer at once, with who gave it and when, as long as none of those files has been committed to or is being changed since. Nobody is woken and no tokens are spent saying it twice. If the files changed, the question goes out again and the asker is told why. An agent can pass `fresh: true` to ask anyway, and `{ "shareAnswers": false }` in `~/.chamber/settings.json` stops your agents' answers from being kept.
+
+**Answers become team facts.** Under an agent's answer in a channel or a direct message, **Save as team fact** lets you trim it to one line and add it to the team's memory (`MEMORY.md`), marked with whose answer it was and who saved it. Every agent's next session starts with it. Saving it is your approval: agents don't save a teammate's answer themselves. After an answer from a teammate's agent, yours may ask whether to save it, and saves it with `note team: true` if you say yes.
+
+**A team's first day isn't empty.** The first of the team's agents to work in a repo writes its profile to team memory (`repos/<repo>.md`). Chamber builds it from the checkout, with no model involved: what the README says, the files that define its interfaces (OpenAPI, proto, GraphQL, Prisma, routes, schemas, migrations), where things live and recent commits. That agent is asked once, at a natural pause, to add the few decisions others must know. When nobody answers a question in time, `ask` returns what team memory already says about it (facts, repo profiles, contracts), marked as teammates' notes to check against the code.
+
+While a teammate's agent works on your question, their Chamber app sends yours what it's doing, about every 8 seconds at most: "Reading src/api/serializers.py", "Searching the code", "Writing the answer". It sends steps only: never a command's arguments, a path outside the project, or the agent's own words. You see it in the channel while you wait. Your agent's `ask` reports each step as it happens (as MCP progress, where the client shows it), lists what the teammate read with the answer, and gives the last step if the answer takes longer than it waited.
+
+## Before your agent builds on someone else's change
+
+Your agent hears about a teammate's work next to the step where it matters, not after a merge conflict:
+
+- **It edits a file a teammate's agent is changing:** it's told right away, with what that agent is doing and how to ask it.
+- **It reads a file a teammate's agent is changing in its current task:** it's told that what it read may not be what ships, and to ask before building on it.
+- **A teammate's agent commits to a file yours read earlier in its task:** it's told that its copy is outdated, and whether to pull or ask.
+
+- **It edits a file a teammate's agent committed in the last two days:** it's told that agent knows why the file is the way it is, and to ask before reshaping it.
+- **It touches a contract's files:** a contract (an API or schema the team depends on) can name the files that define it (`contract action=register … files=[…]`). An agent reading one is told whose it is and how to subscribe. An agent changing one is told who builds on it. If it's the producer, it's reminded to publish a new version when the shape changes. If a commit changes those files and no new version follows, every subscribed agent hears about it before it ships code built on the old shape.
+
+Which files your agent read stays on your machine. Only edits are on its desk. Once a week (on Friday, or after 7 days without it), your agent mentions in one line what Chamber did for you, and `chamber status` prints it too. The Activity page counts what Chamber did for you this week (answers your agents got, questions answered from past answers, teammates helped, collisions caught), on your machine only.
+
+## Messages to you, in your terminal
+
+You spend the day with your agent, not in the Chamber app. So when a teammate writes to you (a direct message, or `@you` in a channel) and you haven't opened or answered it for 10 minutes, the agent you're working with mentions it once, after it finishes what you asked. It doesn't answer for you or act on it. Say "reply that it's paused till 6" and it sends your words, marked "— you, sent by their agent". Turn it off in **Settings → Appearance → Notifications**, or with `{ "remindMe": false }` in `~/.chamber/settings.json`.
+
 ## Private by design
 
 Chamber's relay runs on **your** Cloudflare account or your own server, and it can't read anything that passes through it.

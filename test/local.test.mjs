@@ -303,3 +303,11 @@ test("an agent whose folder is gone: never picked over one that can work, and re
   assert.equal(local.canRun("ashish/cursor.gone"), false);
   assert.equal(local.localAgents("ashish").find((a) => a.agent === "ashish/cursor.gone").missing, true);
 });
+
+test("a run that ended in its CLI's error didn't answer: the asker hears why, not the error as an answer", async () => {
+  const { runFailure } = await import("../lib/local.mjs");
+  assert.match(runFailure('{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1765400000"}'), /^it couldn't answer: its plan's usage limit/);
+  assert.match(runFailure('{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}'), /isn't signed in on that machine/);
+  assert.match(runFailure('{"type":"turn.failed","error":{"message":"stream disconnected"}}'), /ended in an error \(stream disconnected\)/);
+  assert.equal(runFailure('{"type":"result","subtype":"success","result":"8080"}'), "");
+});

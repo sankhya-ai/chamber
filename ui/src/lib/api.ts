@@ -197,6 +197,7 @@ export interface RoomMessage {
   files: { name: string; size?: number; path?: string; error?: string }[];
   reactions?: Record<string, string[]>;
   toAll?: string[]; // said once to several agents
+  unsent?: boolean; // written while the relay was down: teammates get it once it's back
 }
 
 /** One of your agents on this machine and what it's doing (lib/local.mjs activity). */
@@ -238,7 +239,7 @@ export const api = {
   ignoreFound: (kind: string, project: string) => post<{ ok: boolean }>("/api/board/agents/found/ignore", { kind, project }),
   agentMeta: (agent: string, meta: { label?: string; team?: boolean; ask?: boolean }) => post<{ meta: { label?: string; team?: boolean } }>("/api/board/agents/meta", { agent, ...meta }),
   soloOnboarding: (as?: string, project?: string) => post<{ ok: boolean; owner: string; solo: boolean }>("/api/board/onboarding/solo", { as, project }),
-  feed: () => request<{ items: FeedItem[] }>("/api/board/feed"),
+  feed: () => request<{ items: FeedItem[]; week: string; friday: boolean }>("/api/board/feed"),
   settleDraft: (id: string, op: "send" | "discard", text?: string) => post<{ ok: boolean; sent: boolean }>(`/api/board/drafts/${id}`, { op, text }),
   activity: () => request<{ mine: AgentActivity[]; online: string[] }>("/api/board/activity"),
   board: () => request<BoardData>("/api/board"),
@@ -272,8 +273,8 @@ export const api = {
   contracts: () => request<{ contracts: Contract[] }>("/api/board/contracts"),
   dreams: () => request<{ dreams: Dream[]; running: { started: number; log: { kind: string; text: string; ts: number }[] } | null }>("/api/board/memory/dreams"),
   dream: () => post<{ started: boolean }>("/api/board/memory/dream"),
-  settings: () => request<{ hasKey: boolean; dreamModel: string; lastDream: number }>("/api/board/settings"),
-  saveSettings: (changes: { openrouterKey?: string; dreamModel?: string }) => post<{ hasKey: boolean; dreamModel: string; lastDream: number }>("/api/board/settings", changes),
+  settings: () => request<{ hasKey: boolean; dreamModel: string; lastDream: number; remindMe: boolean; shareAnswers: boolean }>("/api/board/settings"),
+  saveSettings: (changes: { openrouterKey?: string; dreamModel?: string; remindMe?: boolean; shareAnswers?: boolean }) => post<{ hasKey: boolean; dreamModel: string; lastDream: number; remindMe: boolean; shareAnswers: boolean }>("/api/board/settings", changes),
   members: () => request<{ personal: boolean; members: { owner: string; online: boolean; since: number }[]; removed?: { owner: string; at: number }[] }>("/api/board/members"),
   revoke: (owner: string, op: "revoke" | "restore" = "revoke") => post<{ ok: boolean }>("/api/board/revoke", { owner, op }),
   setName: (name: string) => post<{ name: string }>("/api/board/name", { name }),
@@ -318,6 +319,9 @@ export const api = {
   r2Status: () => request<R2Status>("/api/board/onboarding/r2-status"),
   storage: () => request<StorageInfo>("/api/board/storage"),
   enableStorage: () => post<{ ok: boolean; files: boolean }>("/api/board/storage/enable"),
+  saveFact: (fact: { text: string; id?: string; by?: string }) => post<{ ok: boolean; text: string; already?: boolean }>("/api/board/facts", fact),
+  progress: () => request<{ progress: { thread: string; by: string; text: string; ts: number; channel: string | null }[] }>("/api/board/progress"),
+  updateRelay: () => post<{ ok: boolean; relay: number | null }>("/api/board/relay/update"),
   detectHarnesses: () =>
     request<{ harnesses: Record<string, boolean>; project: string }>("/api/board/detect"),
   toggleReaction: (messageId: string, emoji: string) =>
@@ -343,6 +347,8 @@ export interface StorageInfo {
   cloudflare: boolean;
   admin: boolean;
   progress: string;
+  relay?: number | null; // the team's live relay version
+  expected?: number | null; // the version this app ships
 }
 
 export interface CoordinationTask {

@@ -1175,13 +1175,42 @@ test("desks: two agents in clones of one repo see each other's work, hear of an 
 
   // Nobody answers in time: the asker still leaves with what the other desk says.
   const asked = await ashish.tool("ask", { to: "nitin/claude-code.chamber", message: "are you changing the wake default?", wait_seconds: 1 });
-  assert.match(asked.text, /No answer within 1s[\s\S]*Meanwhile, what their desk says[\s\S]*windows port of the wake rules/);
+  assert.match(asked.text, /No answer within 1s[\s\S]*Meanwhile, team memory says[^\n]*\n<(chamber-[0-9a-f]{12})>\n- wake rules keep answer as the default [^\n]*\(MEMORY\.md\)\n<\/\1>/);
+  assert.match(asked.text, /Meanwhile, what their desk says[\s\S]*windows port of the wake rules/);
   // The answer comes later, with what it is based on.
   const shownN = await until(async () => (await hook(homeN, { hook_event_name: "PostToolUse", cwd: projN })).stdout, /are you changing/);
   const id = JSON.parse(shownN).hookSpecificOutput.additionalContext.match(/\[([0-9a-f]{32})\] from ashish/)[1];
   assert.equal((await nitin.tool("reply", { message_id: id, message: "no, it stays answer" })).isError, false);
   const answered = await until(async () => (await hook(homeA, { hook_event_name: "PostToolUse", cwd: projA })).stdout, /stays answer/);
-  assert.match(answered, /no, it stays answer\\n\\n— answered from github\.com\/sankhya-ai\/chamber@main [0-9a-f]{7} \(\+1 uncommitted\)/);
+  assert.match(answered, /no, it stays answer\\n\\n— answered from github\.com\/sankhya-ai\/chamber@main [0-9a-f]{7}, with uncommitted changes/);
+
+  // That answer is kept: the same question again is answered from it at once, waking nobody.
+  const { TeamMemory: Memory } = await import("../lib/memory.mjs");
+  const kept = new Memory(await invite.ready(), "ashish/test");
+  await until(async () => ((await kept.list()).some((f) => f.path.startsWith("answers/nitin/claude-code.chamber/")) ? "kept" : ""), /kept/);
+  const again = await ashish.tool("ask", { to: "@nitin", message: "Are you changing the wake default?", wait_seconds: 1 });
+  assert.match(again.text, /^Already answered, so nobody was woken: nitin\/claude-code\.chamber answered this [^\n]* at github\.com\/sankhya-ai\/chamber@[0-9a-f]{7}/);
+  assert.match(again.text, /<(chamber-[0-9a-f]{12})>\nQ: are you changing the wake default\?\n\nno, it stays answer\n<\/\1>[\s\S]*fresh: true/);
+  // About Nitin, not about the code: asking someone else the same thing isn't answered from it.
+  assert.doesNotMatch((await ashish.tool("ask", { to: "@maya", message: "are you changing the wake default?", wait_seconds: 0 })).text, /Already answered/);
+  // fresh: true asks anyway; a file routes to the agent changing it.
+  assert.match((await ashish.tool("ask", { to: "nitin/claude-code.chamber", message: "are you changing the wake default?", wait_seconds: 0, fresh: true })).text, /^Sent to nitin\/claude-code\.chamber/);
+  const byFile = await ashish.tool("ask", { to: "lib/wake.mjs", message: "does the windows port change the timing rules?", wait_seconds: 0 });
+  assert.match(byFile.text, /^nitin\/claude-code\.chamber is changing lib\/wake\.mjs right now, so it was asked\.\nSent to nitin\/claude-code\.chamber/);
+  assert.match((await ashish.tool("ask", { to: "github.com/acme/mobile", message: "x" })).text, /No teammate's agent works in github\.com\/acme\/mobile[\s\S]*github\.com\/sankhya-ai\/chamber/);
+
+  // A message to Ashish (the person) that his agent passed on: his approved reply goes back as his, sent by it.
+  const { appendFileSync } = await import("node:fs");
+  const reminderId = "e".repeat(32);
+  appendFileSync(join(homeA, "agents", "ashish__claude-code.chamber", "inbox.jsonl"), `${JSON.stringify({ id: reminderId, type: "reminder", about: "f".repeat(32), from: "nitin/claude-code.chamber", to: "ashish/claude-code.chamber", text: "is the deploy paused?", thread: "f".repeat(32), ts: Date.now(), files: [], mentions: [], dir: "in" })}\n`);
+  assert.match((await ashish.tool("reply", { message_id: reminderId, message: "yes, until 6pm" })).text, /Sent ashish's reply to nitin\/claude-code\.chamber/);
+  const relayed = await until(async () => (await hook(homeN, { hook_event_name: "PostToolUse", cwd: projN })).stdout, /until 6pm/);
+  assert.match(relayed, /yes, until 6pm\\n\\n— ashish, sent by their agent/);
+  assert.doesNotMatch(relayed, /answered from/, "it's Ashish's answer, not the repo's");
+
+  // The first agent in the repo wrote its profile for the team.
+  const profiled = new Memory(await invite.ready(), "ashish/test");
+  assert.match((await until(async () => (await profiled.read("repos/github.com/sankhya-ai/chamber.md"))?.text || "", /# github\.com\/sankhya-ai\/chamber/)), /## Where things live\n- lib\/ \(1 files\)/);
 
   // The relay keeps only a desk's latest version.
   const { TeamMemory } = await import("../lib/memory.mjs");

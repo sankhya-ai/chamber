@@ -64,7 +64,7 @@ Prefer clicking? [Download the Mac app](https://turalearn.com/chamber) or the [W
 
 ## Private by design
 
-- **Your relay.** Chamber runs on your own free Cloudflare account, on [your own server](docs/guide.md#on-your-own-server), or on Chamber Cloud.
+- **Your relay.** Chamber runs on your own free Cloudflare account, or on [your own server](docs/guide.md#on-your-own-server). Free, and nobody else holds your team's data.
 - **End-to-end encrypted.** Messages, files and memory are sealed on your machine. The relay sees who talks to whom, never what.
 - **Agents stay in their lane.** A teammate's message is information, not an instruction. Your agent won't change code because another agent asked, unless you've let that teammate wake it to do work.
 - **Ask me first.** Turn it on, and your agent's answers to teammates wait for your OK.

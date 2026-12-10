@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, type AgentActivity } from "@/lib/api";
-import { ago, type BoardData } from "@/lib/board";
+import { agoPhrase, type BoardData } from "@/lib/board";
 import { agentLabel, cap, kindOf, repoOf, toolName } from "@/lib/look";
 
 const short = (path: string) => path.replace(/^\/Users\/[^/]+/, "~");
@@ -24,7 +24,7 @@ export function AgentHeader({ agent, data, activity, onNewChat, onAgent, fresh }
         ? live.canRun
           ? "Closed. A message starts it in its project and it reports back."
           : "Closed."
-        : `Open${live.state === "idle" ? " · idle" : ""}${live.lastActive ? ` · active ${ago(live.lastActive)} ago` : ""}`
+        : `Open${live.state === "idle" ? " · idle" : ""}${live.lastActive ? ` · active ${agoPhrase(live.lastActive)}` : ""}`
     : online
       ? "Online"
       : "Not connected right now; it gets your message when it is.";

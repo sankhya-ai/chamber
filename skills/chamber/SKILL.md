@@ -43,7 +43,8 @@ Your person becomes its admin. First ask them two things:
 1. Where it lives:
    - **Their own Cloudflare account (free).** Messages and memory stay in their account.
      Recommend this when they're unsure.
-   - **Chamber Cloud.** No sign-in. A 7-day trial, then a paid seat per teammate.
+   - **Their own server (free).** A Linux VM they run; it keeps every message and file. Only
+     when they ask for it or can't use Cloudflare.
 2. The name teammates reach them by (@name). Their first name is a good default.
 
 Then, from the project folder you're in:
@@ -56,7 +57,8 @@ Then, from the project folder you're in:
     your person.
   - A brand-new Cloudflare account may first need a workers.dev subdomain. The error names
     the page to open: send them there, then run deploy again.
-- Chamber Cloud: `chamber new --relay cloud --as <name>`
+- Own server: they run `vm.sh` on it first (see docs/guide.md, "On your own server"), then
+  `chamber new --relay https://<their relay's address> --as <name>`
 
 Both connect the project you're in. Then offer the next steps: their other projects, the app,
 and invites.
@@ -135,6 +137,7 @@ opens the same view in the browser, but it keeps running, so start it in the bac
 | several chambers | `chamber chambers`, `chamber switch <name>` |
 | to leave this chamber on this machine | confirm first, then `chamber logout` |
 | to check everything | `chamber doctor` |
+| doctor says the relay is out of date (admin) | `chamber relay update` (Cloudflare sign-in may open) |
 
 Removing a teammate shuts them out of the relay, but they keep what they already read. For a
 clean break the team starts a new chamber.

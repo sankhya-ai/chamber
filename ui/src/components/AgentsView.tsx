@@ -3,7 +3,7 @@ import { Plus, SlidersHorizontal } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import { useState } from "react";
 import { api, type AgentActivity } from "@/lib/api";
-import { ago, type BoardData } from "@/lib/board";
+import { agoPhrase, type BoardData } from "@/lib/board";
 import { agentLabel, byTool, cap, isAgent, kindOf, repoOf } from "@/lib/look";
 import { cn } from "@/lib/utils";
 
@@ -67,7 +67,7 @@ export function AgentsView({ data, activity, onAgent, onNewAgent, onRules }: { d
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-title">{t.name}</p>
                     <p className={cn("truncate text-caption", busy ? "shimmer" : "text-text-metadata")}>
-                      {busy ? busy.run?.step || `Working in ${repoOf(busy.agent)}` : !lead.canRun && lead.state === "closed" ? "Not installed on this machine" : `${STATE[lead.state]}${lead.lastActive ? ` · active ${ago(lead.lastActive)} ago` : ""}`}
+                      {busy ? busy.run?.step || `Working in ${repoOf(busy.agent)}` : !lead.canRun && lead.state === "closed" ? "Not installed on this machine" : `${STATE[lead.state]}${lead.lastActive ? ` · active ${agoPhrase(lead.lastActive)}` : ""}`}
                     </p>
                   </div>
                 </button>

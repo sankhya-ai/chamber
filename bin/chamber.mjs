@@ -242,7 +242,7 @@ async function main() {
       }
       try {
         const { installDefaultWorkflows } = await import("../lib/runner.mjs");
-        await installDefaultWorkflows(resolve(".chamber", "workflows"), claimed.key?.private || null, invite.lineId);
+        await installDefaultWorkflows(join(HOME, "workflows"), claimed.key?.private || null, invite.lineId);
       } catch {}
       return 0;
     }
@@ -563,8 +563,12 @@ async function main() {
         await config.invite.ready();
         const headers = { ...config.invite.auth, ...(config.invite.pass ? { "x-chamber-pass": config.invite.pass } : {}) };
         const info = await fetch(`${config.invite.relay}/v1/relay`, { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).catch(() => null);
-        check(Boolean(info), info ? `relay reachable (v${info.relay ?? "?"})` : "relay not reachable", "check the network; the relay may be down");
+        const { diagnose } = await import("../lib/client.mjs");
+        check(Boolean(info), info ? `relay reachable (v${info.relay ?? "?"})` : `relay not reachable: ${await diagnose(config.invite.relay)}`, "see above; your own agents on this machine still work meanwhile");
         if (info) {
+          const { shippedRelayVersion } = await import("../lib/deploy.mjs");
+          const expected = shippedRelayVersion();
+          if (expected && Number(info.relay) < expected) lines.push(`· relay is v${info.relay}, this Chamber ships v${expected}: the admin runs chamber relay update (or Settings → Relay in the app)`);
           const member = await fetch(`${config.invite.relay}/v1/lines/${config.invite.lineId}/memory`, { headers, signal: AbortSignal.timeout(8000) }).catch(() => null);
           const why = member && !member.ok ? (await member.json().catch(() => ({}))).error : "";
           // A verified chamber, joined with an invite pass that the admin's app hasn't certified yet.
@@ -612,6 +616,18 @@ async function main() {
       console.log(ready ? "\nready: restart Claude Code or Codex in those projects and they join the chamber." : "\nnot ready yet: see the fixes above.");
       return ready ? 0 : 1;
     }
+    case "relay": {
+      // chamber relay update: redeploy the team's Cloudflare relay with this version (admin only).
+      if (positionals[0] !== "update") throw new LineError("chamber relay update   (the admin: brings the team's relay up to this version of Chamber)");
+      const { invite } = needConfig();
+      const { isAdmin } = await import("../lib/inbox.mjs");
+      if (!isAdmin(loadConfig())) throw new LineError("only the chamber's admin can update its relay: ask them to run chamber relay update");
+      const info = await fetch(`${invite.relay}/v1/relay`, { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).catch(() => ({}));
+      const { updateRelay } = await import("../lib/deploy.mjs");
+      const done = await updateRelay({ relay: invite.relay, files: Boolean(info.files), onProgress: (m) => console.log(m) });
+      console.log(`Relay updated (v${info.relay ?? "?"} → v${done.relay ?? "?"}). Messages, members and keys are as they were.`);
+      return 0;
+    }
     case "remove": {
       const { teardown } = await import("../lib/setup.mjs");
       teardown(positionals[0] || ".", { register: !opts["no-register"] && !process.env.CHAMBER_NO_REGISTER, name: opts.name });
@@ -625,6 +641,9 @@ async function main() {
       if (!response.ok) throw new LineError(`relay answered ${response.status}`);
       console.log(`${owner} on ${invite.relay}`);
       for (const a of (await response.json()).agents) console.log(`  ${a.agent.padEnd(36)} ${a.kind.padEnd(12)} ${a.answers ? "answers" : ""}`);
+      const { totals, weekLine } = await import("../lib/stats.mjs");
+      const week = weekLine(totals());
+      if (week) console.log(`\n${week}`);
       return 0;
     }
     case "send": {
