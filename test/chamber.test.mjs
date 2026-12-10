@@ -1164,7 +1164,8 @@ test("desks: two agents in clones of one repo see each other's work, hear of an 
   assert.match((await ashish.tool("look", { who: "@nitin" })).text, /^# nitin\/claude-code\.chamber[\s\S]*## Now\n- task: "windows port of the wake rules"/);
 
   // The overlap reaches Ashish's agent mid-task, through its hook, as a notice.
-  const noticed = await until(async () => (await hook(homeA, { hook_event_name: "PostToolUse", cwd: projA })).stdout, /Chamber noticed/);
+  // Other notices (this repo's new profile) may come first: wait for the overlap itself.
+  const noticed = await until(async () => (await hook(homeA, { hook_event_name: "PostToolUse", cwd: projA })).stdout, /Overlap with nitin/);
   assert.match(JSON.parse(noticed).hookSpecificOutput.additionalContext, /Overlap with nitin\/claude-code\.chamber[\s\S]*also changing lib\/wake\.mjs[\s\S]*chamber ask to=nitin\/claude-code\.chamber/);
 
   // A note on Nitin's desk reaches Ashish's agent; with team: true it is team memory too.
