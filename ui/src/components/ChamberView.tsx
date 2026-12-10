@@ -389,7 +389,7 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
               {m.unsent ? <p className="mt-1 text-caption text-text-metadata">Not with teammates yet: it goes out when the relay is back</p> : null}
             </div>
           ))}
-          {agent && first.reply_to ? <SaveFact message={g.items.at(-1)!} by={g.by} /> : null}
+          {agent && (first.reply_to || first.answers) ? <SaveFact message={g.items.at(-1)!} by={g.by} /> : null}
           {Object.entries(g.items.at(-1)?.reactions ?? {}).length ? (
             <div className="flex gap-1 pl-1">
               {Object.entries(g.items.at(-1)?.reactions ?? {}).map(([emoji, who]) => (

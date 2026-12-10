@@ -41,7 +41,7 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
   }, [talk]);
 
   const messages: RoomMessage[] = useMemo(
-    () => (talk?.messages ?? []).map((m) => ({ ...m, by: m.from, dir: "in" as const, thread: id, reply_to: null, title: talk?.title })),
+    () => (talk?.messages ?? []).map((m) => ({ ...m, by: m.from, dir: "in" as const, thread: id, reply_to: null, answers: Boolean(m.reply_to), title: talk?.title })),
     [talk, id],
   );
   const groups = useMemo(() => group(messages), [messages]);

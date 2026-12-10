@@ -18,6 +18,8 @@ export interface Card {
 }
 
 export interface TalkMessage {
+  /** The message this one answers, if it does. */
+  reply_to?: string | null;
   id: string;
   from: string;
   to: string;
