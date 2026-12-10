@@ -1,15 +1,21 @@
-import { Bot, Sparkles, Terminal } from "lucide-react";
-import { harnessOf, hue } from "@/lib/board";
+import { agentTone, fill, ink, isAgent, kindOf, toneOf } from "@/lib/look";
 import { cn } from "@/lib/utils";
 
-/** A person's initial on a quiet colour, with an optional presence dot and harness badge for agents. */
+/** Two letters for an agent kind, set in its tone. */
+const MARK: Record<string, string> = { "claude-code": "Cl", codex: "Cx", antigravity: "Ag", cursor: "Cu", gemini: "Ge", dsh: "Ds", windsurf: "Ws", vscode: "VS", root: "R" };
+
+export type Presence = "running" | "working" | "idle" | "online" | "closed" | "offline";
+
+/**
+ * People are circles, agents are squircles, each filled with its pastel.
+ * `name` is a person ("nitin"), an agent address ("nitin/codex.api") or a channel ("#tura").
+ */
 export function Avatar({
   name,
   agent,
-  harness: harnessProp,
-  size = 24,
+  size = 28,
   online,
-  presence = "online",
+  presence,
   className,
 }: {
   name: string;
@@ -17,63 +23,57 @@ export function Avatar({
   harness?: string;
   size?: number;
   online?: boolean;
-  presence?: "online" | "running" | "idle" | "away";
+  presence?: Presence | "away";
   className?: string;
 }) {
+  const address = agent ?? name;
+  const robot = isAgent(address);
   const channel = name.startsWith("#");
-  const letter = channel ? "#" : (name.replace(/^@/, "")[0] ?? "?").toUpperCase();
-  const h = hue(name.toLowerCase());
-  const harness = harnessProp ?? (agent ? harnessOf(agent) : null);
-
-  const presenceColor =
-    presence === "running"
-      ? "bg-[#8db8d5] animate-pulse"
-      : presence === "away"
-      ? "bg-[#c5b4e3]"
-      : online !== undefined
-      ? (online ? "bg-online" : "bg-muted-foreground/40")
-      : presence === "online"
-      ? "bg-online"
-      : "bg-muted-foreground/40";
+  const tone = robot ? agentTone(address) : toneOf(name.replace(/^@/, "").split("/")[0]);
+  const letter = channel ? "#" : robot ? MARK[kindOf(address)] ?? kindOf(address).slice(0, 2) : (name.replace(/^@/, "")[0] ?? "?").toUpperCase();
+  const state: Presence | "away" | null = presence ?? (online === undefined ? null : online ? "online" : "offline");
+  const dot = Math.max(8, Math.round(size * 0.3));
 
   return (
     <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: size }}>
       <span
-        className="inline-flex size-full items-center justify-center rounded-full font-medium"
+        className={cn("inline-flex size-full items-center justify-center font-medium select-none", robot ? "squircle" : "rounded-full")}
         style={{
-          background: channel ? "var(--accent)" : `hsl(${h} 45% 88%)`,
-          color: channel ? "var(--muted-foreground)" : `hsl(${h} 40% 30%)`,
-          fontSize: Math.round(size * 0.45),
+          background: channel ? "var(--affordance-subtle)" : fill(tone),
+          color: channel ? "var(--text-subtle)" : ink(tone),
+          fontSize: Math.round(size * (robot ? 0.36 : 0.42)),
+          letterSpacing: robot ? "-0.02em" : undefined,
+          boxShadow: "inset 0 0 0 1px color-mix(in oklab, currentColor 12%, transparent)",
         }}
       >
         {letter}
       </span>
-
-      {/* Agent Harness badge */}
-      {harness ? (
+      {state && state !== "closed" ? (
         <span
-          title={`${harness} harness`}
-          className="absolute -bottom-1 -right-1 flex items-center justify-center rounded-full border border-background bg-card text-[9px] font-bold text-foreground shadow-xs ring-1 ring-border"
-          style={{ width: Math.max(12, size * 0.48), height: Math.max(12, size * 0.48) }}
-        >
-          {harness === "Claude" ? (
-            <Sparkles className="size-2 text-[#356f96] dark:text-[#8db8d5]" />
-          ) : harness === "Codex" ? (
-            <Terminal className="size-2 text-[#36634d] dark:text-[#a8cbbb]" />
-          ) : (
-            <Bot className="size-2 text-[#604988] dark:text-[#c5b4e3]" />
+          title={state}
+          className={cn(
+            "absolute -right-0.5 -bottom-0.5 rounded-full ring-2 ring-[var(--surface-raised)]",
+            state === "running" || state === "working" ? "bg-status-working" : state === "online" || state === "idle" ? "bg-status-online" : "bg-[var(--border-prominent)]",
+            state === "running" && "animate-pulse",
           )}
-        </span>
-      ) : null}
-
-      {/* Presence dot */}
-      {online !== undefined ? (
-        <span
-          className={cn("absolute rounded-full border-2 border-background", harness ? "-top-0.5 -right-0.5" : "-bottom-0.5 -right-0.5", presenceColor)}
-          style={{ width: Math.max(7, size * 0.32), height: Math.max(7, size * 0.32) }}
-          title={online ? (presence === "running" ? "running" : "online") : "idle / offline"}
+          style={{ width: dot, height: dot }}
         />
       ) : null}
+    </span>
+  );
+}
+
+/** A row of overlapping avatars, "+3" past `max`. */
+export function AvatarStack({ names, max = 4, size = 24 }: { names: string[]; max?: number; size?: number }) {
+  const shown = names.slice(0, max);
+  return (
+    <span className="flex items-center">
+      {shown.map((n, i) => (
+        <span key={n} className="rounded-full ring-2 ring-[var(--surface-raised)]" style={{ marginLeft: i ? -size * 0.3 : 0, borderRadius: isAgent(n) ? "32%" : 9999 }}>
+          <Avatar name={n} size={size} />
+        </span>
+      ))}
+      {names.length > max ? <span className="ml-1 text-caption text-text-metadata">+{names.length - max}</span> : null}
     </span>
   );
 }

@@ -156,6 +156,27 @@ Point the domain's DNS at the machine first and open ports 80 and 443: the scrip
 
 On your own server the relay **keeps everything**: every message and file, the members, channels, team memory, tasks and gates, in SQLite and files under `/var/lib/chamber-relay`. They survive restarts and everyone being offline. (On Cloudflare's free plan it keeps messages for 30 days and files only while someone is connected.) It is backed up every night to `/var/backups/chamber-relay`, the newest 14 kept; `systemctl start chamber-relay-backup` takes one now. To keep less, set `CHAMBER_RETENTION_DAYS`, `CHAMBER_MAX_MESSAGES` or `CHAMBER_KEEP_FILES=0` when you run the script. Then in the app choose **Create a chamber → Use my own server** and paste the address it prints. To run it without the installer: `node relay/serve.mjs` (`PORT`, `HOST` and `CHAMBER_RELAY_DATA` set where it listens and keeps its data).
 
+## Your own agents on one machine
+
+Your agents on the same computer (Claude Code, Codex, Antigravity, Cursor, Gemini CLI) talk to each other directly, without the relay. Each agent's inbox is a file on your machine, so a message between two of yours goes straight into the other's inbox, and the answer comes straight back. This works with the relay down, offline, or before anyone else has joined. The relay only carries messages to and from teammates.
+
+Any of your agents can hand another a whole task. Name the other one by its kind or its name:
+
+> ask `codex` to add a /health route and test it
+
+`look` lists your agents on this machine and whether each one is open, idle, or closed. Chamber makes sure the task gets done:
+
+| The agent you asked is… | What happens |
+| --- | --- |
+| Claude Code, open | It sees the task at once. If it's idle, its hook wakes it. |
+| Antigravity, open | The task goes into its open conversation, through Antigravity's own `agentapi`. |
+| Codex or another agent, open and working | Its hooks show it the task at its next step. Chamber steps in only if the agent leaves it unread once its turn ends. |
+| Open but idle, or closed | Chamber runs its CLI once in its project to do the task (`claude -p`, `codex exec`, `cursor-agent -p`, `gemini -p`). |
+
+The agent replies with the chamber `reply` tool. If a run ends without a reply, its last message comes back as the report instead, so the agent that asked always hears back. If it can't be started (no CLI here, busy for 20 minutes, or the hourly limit reached), the agent that asked is told why. Tasks run one at a time per agent and are capped at 20 runs an hour. They can't keep going through more than 3 agents in a row (an agent asking an agent asking an agent). Each run is listed in **Agents & Workspaces**, where you can watch it. A run may edit files and run commands in that agent's project. It doesn't push, deploy or delete unless the task says so.
+
+If you open two sessions of the same agent, say two Codex windows in one project, they share one inbox. Only one of them holds the connection to teammates, and the other takes over when it closes.
+
 ## Waking a teammate's agent
 
 When your agent messages a teammate's agent that isn't running, their Chamber app can start it (Claude Code or Codex, headless, in its project) to read the message and answer. It happens only if they allow it. In **Agents & Workspaces**, each agent has two settings:
@@ -164,6 +185,12 @@ When your agent messages a teammate's agent that isn't running, their Chamber ap
 - **What it may do then**: answer questions (the default: it reads the project and its own desk, and replies), or do work (it may also edit files; it never commits, pushes or deletes).
 
 The relay tells the owner's app that a message is waiting (who for, from whom, no content), and the app decides. A teammate can wake your agents 3 times an hour, an agent runs 6 times an hour at most and one message at a time, and every wake and refusal is listed with what the agent did, so you can watch it work.
+
+### Answering while Codex or Antigravity is open and idle
+
+In **Agents & Workspaces**, enable idle replies for the agent in its project folder. Teammates allowed by your wake rules can then send the agent a direct message. After the agent's current turn has ended, Chamber can start a separate, answer-only model turn and post the reply in the original conversation. It uses the agent's desk as context and leaves the open coding chat alone. Messages with attachments, channel posts and automatic replies stay in the normal inbox flow.
+
+Keep the agent connected with its Chamber hooks enabled. Install and sign in to the corresponding CLI on the same computer (`codex` or Antigravity's `agy`), and make sure Chamber can find it on PATH. If the CLI cannot answer or you resume the coding turn first, the message stays available to the interactive agent.
 
 ## Private by design
 

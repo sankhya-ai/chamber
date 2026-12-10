@@ -6,18 +6,28 @@ import { AwayDialog } from "@/components/AwayDialog";
 import { CommandMenu } from "@/components/CommandMenu";
 import { Composer } from "@/components/Composer";
 import { Conversation } from "@/components/Conversation";
-import { CoordinationDialog } from "@/components/CoordinationDialog";
-import { ChannelDialog, ChannelMembersDialog, InviteDialog, MembersDialog } from "@/components/Dialogs";
+import { ChannelMembersDialog, InviteDialog, MembersDialog } from "@/components/Dialogs";
 import { GatesDialog } from "@/components/GatesDialog";
 import { MemoryView } from "@/components/MemoryView";
 import { OnboardingView } from "@/components/OnboardingView";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { ChamberView } from "@/components/ChamberView";
+import { CreateChamberDialog } from "@/components/CreateChamberDialog";
+import { DirectView } from "@/components/DirectView";
+import { ActivityView } from "@/components/ActivityView";
+import { AgentsView } from "@/components/AgentsView";
+import { ChatView } from "@/components/ChatView";
+import { NewChatDialog } from "@/components/NewChatDialog";
+import { type Found } from "@/components/Sidebar";
+import { WorkView } from "@/components/WorkView";
+import { ToolView } from "@/components/ToolView";
+import { setLabels } from "@/lib/look";
+import { NewAgentDialog } from "@/components/NewAgentDialog";
 import { Sidebar } from "@/components/Sidebar";
 import { TalkList } from "@/components/TalkList";
-import { TeamWorkView } from "@/components/TeamWorkView";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { api } from "@/lib/api";
+import { api, type AgentActivity, type Room } from "@/lib/api";
 import { addressFor, inView, people, titleOf, type BoardData, type View } from "@/lib/board";
 import { format, parse, type Route } from "@/lib/route";
 import { cn } from "@/lib/utils";
@@ -50,12 +60,32 @@ const EMPTY: Record<View["kind"], string> = {
   agent: "This agent hasn't talked with anyone yet.",
   project: "This project's agents haven't talked with anyone yet.",
   memory: "",
+  repo: "",
+  tool: "",
+  home: "",
+  activity: "",
+  agents: "",
+  chat: "",
+  room: "Nothing said here yet.",
 };
 
 export function App() {
   const [data, setData] = useState<BoardData | null>(null);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [activity, setActivity] = useState<AgentActivity[]>([]);
+  const [activityReady, setActivityReady] = useState(false);
+  const [newChat, setNewChat] = useState(false);
+  const [found, setFound] = useState<Found[]>([]);
+  useEffect(() => {
+    const look = () => api.foundAgents().then((r) => setFound((prev) => (JSON.stringify(prev) === JSON.stringify(r.found) ? prev : r.found)), () => undefined);
+    void look();
+    const timer = setInterval(look, 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const [newAgent, setNewAgent] = useState<{ open: boolean; room?: string; prefill?: { kind: string; path: string } }>({ open: false });
   const [error, setError] = useState("");
-  const [route, setRoute] = useState<Route>(() => parse(location.hash));
+  const [route, setRouteRaw] = useState<Route>(() => parse(location.hash));
+  const setRoute = (next: Route) => setRouteRaw(next.view.kind === "channel" ? { ...next, view: { kind: "room", name: next.view.name } } : next);
   const [layout, setLayout] = useState<"list" | "board">(() => stored("chamber:layout", "list") as "list" | "board");
   // Inbox and All talks: everything, talks with teammates, or only you and your own agents.
   const [scope, setScope] = useState<"all" | "team" | "mine">(() => stored("chamber:scope", "all") as "all" | "team" | "mine");
@@ -66,14 +96,12 @@ export function App() {
   const [members, setMembers] = useState(false);
   const [channelPeople, setChannelPeople] = useState(false);
   const [gatesOpen, setGatesOpen] = useState(false);
-  const [coordinationOpen, setCoordinationOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [awayOpen, setAwayOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingGatesCount, setPendingGatesCount] = useState(0);
-  const [activeCoordinationCount, setActiveCoordinationCount] = useState(0);
   const [awayRunning, setAwayRunning] = useState(false);
-  const [awayStatusText, setAwayStatusText] = useState("");
+  const [, setAwayStatusText] = useState("");
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -81,6 +109,9 @@ export function App() {
   }, [dark]);
 
   const refresh = useCallback(() => {
+    const same = <T,>(next: T) => (prev: T) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+    api.rooms().then((r) => setRooms(same(r.rooms)), () => undefined);
+    api.activity().then((r) => (setLabels(r.mine), setActivity(same(r.mine)), setActivityReady(true)), () => undefined);
     api.board().then(
       (d) => {
         setData((prev) => (JSON.stringify(prev) === JSON.stringify(d) ? prev : d));
@@ -92,13 +123,6 @@ export function App() {
       (res) => {
         const count = (res.gates || []).filter((g) => g.status === "pending").length;
         setPendingGatesCount((prev) => (prev === count ? prev : count));
-      },
-      () => undefined
-    );
-    api.coordinationTasks().then(
-      (res) => {
-        const count = (res.tasks || []).filter((t) => t.status === "requested" || t.status === "claimed" || t.status === "in_progress").length;
-        setActiveCoordinationCount((prev) => (prev === count ? prev : count));
       },
       () => undefined
     );
@@ -181,6 +205,15 @@ export function App() {
   };
   const openView = (view: View) => go({ view, talk: null });
   const openTalk = (talk: string | null) => go({ ...route, talk });
+  // A new repo: pick a folder; your main agent (Claude Code) is set up there, and it's a channel.
+  const newRepo = async () => {
+    const picked = await api.pickFolder().catch(() => null);
+    if (!picked?.path) return;
+    const known = (data?.repos ?? []).find((r) => r.path === picked.path);
+    if (!known) await api.newAgent("claude-code", picked.path).catch(() => undefined);
+    refresh();
+    openView({ kind: "repo", path: picked.path });
+  };
 
   // Keyboard: ⌘K anywhere; C for a new talk and Esc to close, when not typing.
   useEffect(() => {
@@ -222,32 +255,75 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-screen w-screen gap-2 p-2 overflow-hidden bg-background">
-        <Sidebar
-          data={data}
+      <div className="flex h-screen w-screen flex-col overflow-hidden">
+      <div className="flex min-h-0 flex-1 gap-1 py-2 pr-2 pl-2">
+        {(
+          <Sidebar
+            data={data}
+            rooms={rooms}
+            activity={activity}
             view={route.view}
+            pendingGatesCount={pendingGatesCount}
+            awayActive={awayRunning}
+            onView={openView}
+            onSearch={() => setMenu(true)}
+            onNewRoom={() => setChannels(true)}
+            onNewAgent={() => setNewAgent({ open: true })}
+            found={found}
+            onAddFound={(f) => setNewAgent({ open: true, prefill: { kind: f.kind, path: f.project } })}
+            onIgnoreFound={(f) => void api.ignoreFound(f.kind, f.project).then(() => setFound((all) => all.filter((x) => x !== f)))}
+            onInvite={() => setInvite(true)}
+            onMembers={() => setMembers(true)}
+            onGates={() => setGatesOpen(true)}
+            onAway={() => setAwayOpen(true)}
+            onChanged={refresh}
             dark={dark}
-          pendingGatesCount={pendingGatesCount}
-          activeCoordinationCount={activeCoordinationCount}
-          awayActive={awayRunning}
-          awayStatusText={awayStatusText}
-          onView={openView}
-          onSearch={() => setMenu(true)}
-          onNewChannel={() => setChannels(true)}
-          onInvite={() => setInvite(true)}
-          onMembers={() => setMembers(true)}
-          onGates={() => setGatesOpen(true)}
-          onCoordination={() => setCoordinationOpen(true)}
-          onAway={() => setAwayOpen(true)}
-          onSettings={() => setSettingsOpen(true)}
-          onTheme={() => setDark((v) => !v)}
-          onOpenAgents={() => setAgentsOpen(true)}
-          onChanged={refresh}
-        />
+            ready={Boolean(data) && activityReady}
+            onTheme={() => setDark((v) => !v)}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        )}
 
-        <main className="flex min-w-0 flex-1 overflow-clip rounded-xl border bg-background shadow-sm">
+        <main className="panel flex min-w-0 flex-1 overflow-clip rounded-[1.75rem]">
+          {route.view.kind === "activity" || route.view.kind === "home" || route.view.kind === "work" || route.view.kind === "inbox" ? (
+            <ActivityView data={data} pendingGates={pendingGatesCount} onView={openView} onGates={() => setGatesOpen(true)} onNewChat={() => setNewChat(true)} />
+          ) : route.view.kind === "tool" ? (
+            <ToolView tool={route.view.tool} data={data} activity={activity} onView={openView} onChanged={refresh} />
+          ) : route.view.kind === "repo" ? (
+            <WorkView
+              path={route.view.path}
+              repos={data?.repos ?? []}
+              data={data}
+              activity={activity}
+              onChanged={refresh}
+              onFilter={(path) => go({ view: { kind: "repo", path }, talk: null })}
+              onNewRepo={() => void newRepo()}
+            />
+          ) : route.view.kind === "agents" ? (
+            <AgentsView data={data} activity={activity} onAgent={(agent) => openView(agent.startsWith(`${me}/`) ? { kind: "tool", tool: agent.split("/")[1].split(".")[0] } : { kind: "agent", agent })} onNewAgent={() => setNewAgent({ open: true })} onRules={() => setAgentsOpen(true)} />
+          ) : route.view.kind === "chat" ? (
+            <ChatView key={route.view.id} id={route.view.id} data={data} activity={activity} onChanged={refresh} onOpenAgent={(agent) => openView({ kind: "agent", agent })} />
+          ) : route.view.kind === "room" ? (
+            <ChamberView
+              key={route.view.name}
+              room={rooms.find((r) => route.view.kind === "room" && r.name === route.view.name) ?? { name: route.view.name, repo: "", path: "", purpose: "", agents: [], people: [me], joined: true, count: 0, unread: false, last: null, by: "", created: 0 }}
+              data={data}
+              activity={activity}
+              onChanged={refresh}
+              onOpenAgent={(agent) => openView({ kind: "agent", agent })}
+              onNewAgent={() => route.view.kind === "room" && setNewAgent({ open: true, room: route.view.name })}
+            />
+          ) : route.view.kind === "agent" || route.view.kind === "person" ? (
+            <DirectView
+              key={route.view.kind === "agent" ? route.view.agent : route.view.owner}
+              other={route.view.kind === "agent" ? route.view.agent : `@${route.view.owner}`}
+              onAgent={(agent) => openView({ kind: "agent", agent })}
+              data={data}
+              activity={activity}
+              onChanged={refresh}
+            />
+          ) : (
           <div className="flex min-w-0 flex-1 flex-col">
-            {route.view.kind !== "work" ? (
               <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
                 <h1 className="font-semibold capitalize text-sm">{titleOf(route.view, me)}</h1>
                 {route.view.kind === "channel" ? (
@@ -259,7 +335,7 @@ export function App() {
                 {error ? <span className="truncate text-[12px] text-destructive">{error}</span> : null}
 
                 <div className="ml-auto flex items-center gap-2">
-                  <div className={cn("flex rounded-md border p-0.5 text-[12px]", route.view.kind !== "all" && route.view.kind !== "inbox" && "hidden")} role="group" aria-label="Whose talks">
+                  <div className={cn("flex rounded-md border p-0.5 text-[12px]", route.view.kind !== "all" && "hidden")} role="group" aria-label="Whose talks">
                     {(["all", "team", "mine"] as const).map((s) => (
                       <button
                         key={s}
@@ -295,25 +371,14 @@ export function App() {
                   </Button>
                 </div>
               </header>
-            ) : null}
 
-            {route.view.kind === "work" ? (
-              <TeamWorkView
-                data={data}
-                me={me}
-                onOpenTalk={(id) => go({ view: { kind: "all" }, talk: id })}
-                onOpenGates={() => setGatesOpen(true)}
-                onChanged={refresh}
-                onNewTalk={() => openTalk("new")}
-                onAddWorkspace={() => setAgentsOpen(true)}
-              />
-            ) : route.view.kind === "memory" ? (
+            {route.view.kind === "memory" ? (
               <MemoryView onTalk={(id) => go({ view: { kind: "all" }, talk: id })} />
             ) : (
               <TalkList
                 cards={cards}
                 me={me}
-                layout={route.view.kind === "inbox" ? "inbox" : route.view.kind === "all" ? layout : "list"}
+                layout={route.view.kind === "all" ? layout : "list"}
                 open={route.talk}
                 onOpen={openTalk}
                 onDone={(id) => void api.markDone(id).then(refresh)}
@@ -339,6 +404,7 @@ export function App() {
               </div>
             ) : null}
           </div>
+          )}
 
           {route.talk ? (
             <Conversation
@@ -355,25 +421,44 @@ export function App() {
           ) : null}
         </main>
       </div>
+      </div>
 
       <CommandMenu
         open={menu}
         onOpenChange={setMenu}
         data={data}
         onView={openView}
+        rooms={rooms}
         onTalk={(id) => go({ view: { kind: "all" }, talk: id })}
-        onNewTalk={() => openTalk("new")}
         onNewChannel={() => setChannels(true)}
+        onGates={() => setGatesOpen(true)}
+        onAgents={() => setAgentsOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
         onInvite={() => setInvite(true)}
         onTheme={() => setDark((v) => !v)}
       />
-      <ChannelDialog
+      <CreateChamberDialog
         open={channels}
         onOpenChange={setChannels}
         data={data}
-        onJoined={(name) => {
+        rooms={rooms}
+        activity={activity}
+        onCreated={(name) => {
           refresh();
-          openView({ kind: "channel", name });
+          openView({ kind: "room", name });
+        }}
+      />
+      <NewChatDialog open={newChat} onOpenChange={setNewChat} activity={activity} onNewAgent={() => setNewAgent({ open: true })} onStarted={(thread) => (refresh(), openView({ kind: "chat", id: thread }))} />
+      <NewAgentDialog
+        open={newAgent.open}
+        onOpenChange={(open) => setNewAgent((v) => ({ ...v, open }))}
+        data={data}
+        room={newAgent.room}
+        prefill={newAgent.prefill}
+        onCreated={(agent) => {
+          setFound((all) => all.filter((f) => !(newAgent.prefill && f.project === newAgent.prefill.path && f.kind === newAgent.prefill.kind)));
+          refresh();
+          if (!newAgent.room) openView({ kind: "agent", agent });
         }}
       />
       <InviteDialog open={invite} onOpenChange={setInvite} />
@@ -383,13 +468,12 @@ export function App() {
           onOpenChange={setChannelPeople}
           data={data}
           channel={route.view.name}
-          onLeft={() => openView({ kind: "inbox" })}
+          onLeft={() => openView({ kind: "activity" })}
           onChanged={refresh}
         />
       ) : null}
       <MembersDialog open={members} onOpenChange={setMembers} admin={data?.admin ?? false} me={me} data={data} onChanged={refresh} />
       <GatesDialog open={gatesOpen} onOpenChange={setGatesOpen} me={me} onChanged={refresh} />
-      <CoordinationDialog open={coordinationOpen} onOpenChange={setCoordinationOpen} me={me} />
       <AgentInspectorDialog open={agentsOpen} onOpenChange={setAgentsOpen} data={data} onChanged={refresh} />
       <AwayDialog open={awayOpen} onOpenChange={setAwayOpen} me={me} onChanged={refresh} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} data={data} me={me} onChanged={refresh} dark={dark} onToggleTheme={setDark} />

@@ -156,7 +156,7 @@ export function MembersDialog({ open, onOpenChange, admin, me, data: board, onCh
         <DialogHeader>
           <DialogTitle>Members</DialogTitle>
           <DialogDescription>
-            {data && !data.personal ? "This chamber has no personal invites yet: anyone with its key may join." : "Everyone in this chamber. Removing someone disconnects them at once; their invite and name stop working."}
+            {data && !data.personal ? "This team has no personal invites yet: anyone with its key may join." : "Everyone in this team. Removing someone disconnects them at once; their invite and name stop working."}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1">{(data?.members ?? []).map((m) => row(m.owner, m.online))}</div>
@@ -240,7 +240,7 @@ export function ChannelMembersDialog({ open, onOpenChange, data, channel, onLeft
             ))}
           </div>
         ) : (
-          <p className="border-t pt-3 text-muted-foreground">Everyone in the chamber is here. Invite more people to the chamber first.</p>
+          <p className="border-t pt-3 text-muted-foreground">Everyone on the team is here. Invite more people to the team first.</p>
         )}
         {channel !== "#general" ? (
           <Button variant="ghost" className="self-start text-muted-foreground" onClick={() => void act(async () => (await api.channel("leave", channel), onOpenChange(false), onLeft()))}>

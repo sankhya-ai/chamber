@@ -1,98 +1,275 @@
-/* chamber: Slack's layout and Linear's calm, in root's (Tura's) design language:
- * - the ground is ruled paper (a fine 45° hatch); the main area floats on it as one card
- * - primary buttons are strictly black and white ink pills
- * - color palette strictly uses Tura's 4 pastels (Blue, Mint, Lilac, Sand); no orange
- * Tokens are shadcn's, so the components copied from company-brain just work. */
+/* Chamber's design system.
+ *
+ * Structure: colour by ROLE, never by value; pill controls,
+ * large rounded panels, two weights (400 reading, 500 actions and structure), elevation as more
+ * opaque glass plus a soft shadow, humans as circles and agents as squircles.
+ * Colour: Gekko's acid lime and electric violet. Lime is the ground (light) or the accent (dark);
+ * violet is the one primary action and the topographic lines. Seven bright tones are identity:
+ * each agent kind and person gets one.
+ *
+ * The shadcn names (--background, --muted…) stay bound to roles, so older screens follow along. */
 @import "tailwindcss";
 @import "tw-animate-css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2) format("woff2-variations");
+}
+@font-face {
+  font-family: "Bricolage Grotesque Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2) format("woff2-variations");
+}
+
 @theme inline {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--accent);
-  --color-secondary-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--border);
-  --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-waiting: var(--waiting);
-  --color-online: var(--online);
-  --color-dot: var(--dot);
-  --color-pastel-blue: var(--pastel-blue);
-  --color-pastel-mint: var(--pastel-mint);
+  --font-sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Bricolage Grotesque Variable", "Inter Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --font-weight-semibold: 500;
+  --font-weight-bold: 500;
+
+  /* Type roles: size, line height and tracking together. */
+  --text-display: 2.25rem;
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.02em;
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.01em;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.3;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.45;
+  --text-body--letter-spacing: -0.005em;
+  --text-message: 0.875rem;
+  --text-message--line-height: 1.55;
+  --text-message--letter-spacing: -0.01em;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.35;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.33;
+  --text-caption--letter-spacing: 0.01em;
+
+  --color-background: var(--surface-panel);
+  --color-foreground: var(--text-standard);
+  --color-card: var(--surface-panel);
+  --color-card-foreground: var(--text-standard);
+  --color-popover: var(--surface-popover);
+  --color-popover-foreground: var(--text-standard);
+  --color-primary: var(--affordance-prominent);
+  --color-primary-foreground: var(--text-on-prominent);
+  --color-secondary: var(--affordance-subtle);
+  --color-secondary-foreground: var(--text-standard);
+  --color-muted: var(--surface-inset);
+  --color-muted-foreground: var(--text-subtle);
+  --color-accent: var(--affordance-subtle-hover);
+  --color-accent-foreground: var(--text-standard);
+  --color-destructive: var(--text-danger);
+  --color-border: var(--border-standard);
+  --color-input: var(--border-standard);
+  --color-ring: var(--border-focus);
+  --color-sidebar: transparent;
+  --color-waiting: var(--pastel-sky);
+  --color-online: var(--status-online);
+  --color-dot: var(--ink-sky);
+
+  /* Roles, for new screens. */
+  --color-text-standard: var(--text-standard);
+  --color-text-subtle: var(--text-subtle);
+  --color-text-metadata: var(--text-metadata);
+  --color-surface-base: var(--surface-base);
+  --color-surface-panel: var(--surface-panel);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-inset: var(--surface-inset);
+  --color-affordance-subtle: var(--affordance-subtle);
+  --color-affordance-hover: var(--affordance-subtle-hover);
+  --color-affordance-selected: var(--affordance-selected);
+  --color-affordance-prominent: var(--affordance-prominent);
+  --color-on-prominent: var(--text-on-prominent);
+  --color-border-standard: var(--border-standard);
+  --color-border-strong: var(--border-prominent);
+  --color-status-online: var(--status-online);
+  --color-status-working: var(--status-working);
+  --color-danger: var(--text-danger);
+
+  /* Tura's pastels (fills) and their inks (text and marks on them). */
+  --color-pastel-pink: var(--pastel-pink);
+  --color-pastel-peach: var(--pastel-peach);
   --color-pastel-lilac: var(--pastel-lilac);
-  --color-pastel-sand: var(--pastel-sand);
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 12px;
+  --color-pastel-sky: var(--pastel-sky);
+  --color-pastel-mint: var(--pastel-mint);
+  --color-pastel-sage: var(--pastel-sage);
+  --color-pastel-butter: var(--pastel-butter);
+  --color-ink-pink: var(--ink-pink);
+  --color-ink-peach: var(--ink-peach);
+  --color-ink-lilac: var(--ink-lilac);
+  --color-ink-sky: var(--ink-sky);
+  --color-ink-mint: var(--ink-mint);
+  --color-ink-sage: var(--ink-sage);
+  --color-ink-butter: var(--ink-butter);
+  /* Older names. */
+  --color-pastel-blue: var(--pastel-sky);
+  --color-pastel-sand: var(--pastel-butter);
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-overlay);
 }
 
 :root {
-  --background: #ffffff;
-  --foreground: #1b1c1f;
-  --card: #ffffff;
-  --popover: #ffffff;
-  --primary: #17181b; /* ink */
-  --primary-foreground: #ffffff;
-  --muted: #f4f4f3;
-  --muted-foreground: #6b6f76;
-  --accent: #efefed;
-  --destructive: #c4553f;
-  --border: #e4e4e1;
-  --ring: #4e83b0;
-  --sidebar: transparent;
-  --waiting: #8db8d5; /* Tura pastel blue, no orange */
-  --online: #70852f;
-  --dot: #4e83b0;
-  --pastel-blue: #8db8d5;
-  --pastel-mint: #a8cbbb;
-  --pastel-lilac: #c5b4e3;
-  --pastel-sand: #dfd7ca;
+  --hero-lines: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='300' viewBox='0 0 520 300'%3E%3Cg fill='none' stroke='%23d4f55e' stroke-opacity='.28' stroke-width='1.2'%3E%3Cpath d='M380 40c50-40 130-20 120 40s-90 90-140 60-30-70 20-100z'/%3E%3Cpath d='M360 20c70-60 180-30 165 55s-130 130-200 85-40-100 35-140z'/%3E%3Cpath d='M340 0c90-80 230-40 210 70s-170 170-260 110-50-130 50-180z'/%3E%3Cpath d='M320-20c110-100 280-50 255 85s-210 210-320 135-60-160 65-220z'/%3E%3C/g%3E%3C/svg%3E");
+  color-scheme: light;
+  /* Identity tones: each person and agent kind gets one (lib/look.ts), fill + ink. */
+  --pastel-pink: #ffd9ea;
+  --pastel-peach: #ffe0c7;
+  --pastel-lilac: #e6dcff;
+  --pastel-sky: #d5e8ff;
+  --pastel-mint: #c9f2e3;
+  --pastel-sage: #e6f7a8;
+  --pastel-butter: #fff0a8;
+  --ink-pink: #a1195d;
+  --ink-peach: #a2470f;
+  --ink-lilac: #5a2fd1;
+  --ink-sky: #1f5fb3;
+  --ink-mint: #0f6e55;
+  --ink-sage: #4d6b00;
+  --ink-butter: #7a5a00;
+
+  /* Gekko: acid lime ground, electric violet ink. */
+  --lime: #d4f55e;
+  --lime-soft: #ecfbb4;
+  --violet: #6d3df2;
+  --violet-deep: #4a1fc2;
+  --accent-fill: #ecfbb4;
+  --accent-ink: #4a1fc2;
+  --accent-strong: #6d3df2;
+
+  --text-standard: #1b1236;
+  --text-subtle: #4b4366;
+  --text-metadata: #6f6889;
+  --text-on-prominent: #ffffff;
+  --text-danger: #c4262e;
+
+  --surface-base: #ffffff;
+  --surface-panel: rgba(255, 255, 250, 0.9);
+  --surface-raised: #ffffff;
+  --surface-popover: #ffffff;
+  --surface-inset: rgba(109, 61, 242, 0.06);
+  --surface-glass: rgba(255, 255, 250, 0.7);
+  --bubble: #f2f2ef;
+
+  --affordance-subtle: rgba(109, 61, 242, 0.05);
+  --affordance-subtle-hover: rgba(109, 61, 242, 0.08);
+  --affordance-selected: #ecfbb4;
+  --affordance-prominent: #6d3df2;
+  --affordance-prominent-hover: #5a2fd1;
+
+  --border-standard: rgba(27, 18, 54, 0.1);
+  --border-prominent: rgba(109, 61, 242, 0.35);
+  --border-focus: #6d3df2;
+
+  --status-online: #4aa316;
+  --status-working: #6d3df2;
+
+  --elev-xs: 0 1px 2px rgba(27, 18, 54, 0.06);
+  --elev-sm: 0 0 1px rgba(27, 18, 54, 0.14), 0 4px 12px -3px rgba(27, 18, 54, 0.1);
+  --elev-md: 0 0 1px rgba(27, 18, 54, 0.14), 0 14px 34px -8px rgba(74, 31, 194, 0.18);
+  --elev-overlay: 0 0 1px rgba(27, 18, 54, 0.18), 0 26px 64px -12px rgba(74, 31, 194, 0.3);
+  --sticker-color: #1b1236;
+  --sticker: 3px 3px 0 var(--sticker-color);
+
+  /* Topographic lines over a lime wash, like the poster. */
   --ground:
-    repeating-linear-gradient(-45deg, rgba(23, 57, 76, 0) 0 2px, rgba(23, 57, 76, 0.035) 2px 4px),
-    linear-gradient(#f6f5f1, #f1f0ec);
+    linear-gradient(#ffffff, #ffffff);
+
+  /* Older names, for screens not moved over yet. */
+  --background: var(--surface-panel);
+  --foreground: var(--text-standard);
+  --card: var(--surface-raised);
+  --popover: var(--surface-popover);
+  --primary: var(--affordance-prominent);
+  --primary-foreground: var(--text-on-prominent);
+  --muted: var(--surface-inset);
+  --muted-foreground: var(--text-subtle);
+  --accent: var(--affordance-subtle-hover);
+  --destructive: var(--text-danger);
+  --border: var(--border-standard);
+  --ring: var(--border-focus);
+  --waiting: var(--pastel-sky);
+  --online: var(--status-online);
+  --dot: var(--ink-sky);
 }
 
 .dark {
-  --background: #101113;
-  --foreground: #ebecee;
-  --card: #16171a;
-  --popover: #1b1c1f;
-  --primary: #f4f5f8; /* ink, inverted */
-  --primary-foreground: #101113;
-  --muted: #1b1c1f;
-  --muted-foreground: #8a8f98;
-  --accent: #222327;
-  --destructive: #d9725c;
-  --border: #26272b;
-  --ring: #4e83b0;
-  --sidebar: transparent;
-  --waiting: #5a82a0; /* Tura pastel blue, no orange */
-  --online: #8ba44a;
-  --dot: #4e83b0;
-  --pastel-blue: #5a82a0;
-  --pastel-mint: #5e8473;
-  --pastel-lilac: #7d6b99;
-  --pastel-sand: #8c8275;
+  color-scheme: dark;
+  --pastel-pink: #3e1a33;
+  --pastel-peach: #3d2615;
+  --pastel-lilac: #2c1d5c;
+  --pastel-sky: #172b4a;
+  --pastel-mint: #10352d;
+  --pastel-sage: #2c3a0c;
+  --pastel-butter: #3a3010;
+  --ink-pink: #ff9fcb;
+  --ink-peach: #ffbf8f;
+  --ink-lilac: #c3adff;
+  --ink-sky: #9cc7ff;
+  --ink-mint: #86e8c6;
+  --ink-sage: #d4f55e;
+  --ink-butter: #ffe27a;
+
+  --accent-fill: #2c3a0c;
+  --accent-ink: #d4f55e;
+  --accent-strong: #d4f55e;
+
+  --text-standard: #f5f5f4;
+  --text-subtle: #b4b4b8;
+  --text-metadata: #85858c;
+  --text-on-prominent: #0a0a0b;
+  --text-danger: #ff7b7f;
+
+  --surface-base: #000000;
+  --surface-panel: #0a0a0b;
+  --surface-raised: #141416;
+  --surface-popover: #18181b;
+  --surface-inset: rgba(255, 255, 255, 0.045);
+  --surface-glass: rgba(0, 0, 0, 0.7);
+  --bubble: #1b1b1e;
+
+  --affordance-subtle: rgba(255, 255, 255, 0.05);
+  --affordance-subtle-hover: rgba(255, 255, 255, 0.08);
+  --affordance-selected: rgba(212, 245, 94, 0.14);
+  --affordance-prominent: #d4f55e;
+  --affordance-prominent-hover: #e2f98a;
+
+  --border-standard: rgba(255, 255, 255, 0.09);
+  --border-prominent: rgba(212, 245, 94, 0.35);
+  --border-focus: #d4f55e;
+
+  --status-online: #a6e32c;
+  --status-working: #b79cff;
+
+  --elev-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elev-sm: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 4px 12px -2px rgba(0, 0, 0, 0.6);
+  --elev-md: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 16px 40px -8px rgba(0, 0, 0, 0.7);
+  --elev-overlay: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 28px 70px -12px rgba(0, 0, 0, 0.8);
+  --sticker-color: #8b5cff;
+  --sticker: 3px 3px 0 var(--sticker-color);
+
   --ground:
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0) 0 2px, rgba(255, 255, 255, 0.027) 2px 4px),
-    linear-gradient(#050506, #0a0a0c);
+    linear-gradient(#000000, #000000);
 }
 
 @layer base {
@@ -108,32 +285,116 @@
     @apply text-foreground font-sans antialiased;
     background: var(--ground);
     background-attachment: fixed;
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.005em;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3, .font-serif {
+    font-family: var(--font-serif);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    font-variation-settings: "opsz" 72;
   }
   ::selection {
-    background: color-mix(in oklab, var(--primary) 30%, transparent);
+    background: color-mix(in oklab, var(--accent-strong) 35%, transparent);
+  }
+  /* Keyboard focus is always visible; pointer use leaves no rings. */
+  :focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+  button, [role="button"] {
+    cursor: pointer;
   }
 }
 
-/* Thin, quiet scrollbars, like Linear. */
-.scroll-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+@layer components {
+  /* One sheet of glass: the panels float over the paper. */
+  .panel {
+    background: var(--surface-panel);
+    backdrop-filter: blur(24px) saturate(1.2);
+    -webkit-backdrop-filter: blur(24px) saturate(1.2);
+    border: 1px solid var(--border-standard);
+    box-shadow: var(--elev-sm);
+  }
+  .glass {
+    background: var(--surface-glass);
+    backdrop-filter: blur(20px) saturate(1.2);
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
+  }
+  /* Agents are squircles. */
+  .squircle {
+    border-radius: 32%;
+  }
+  /* A working agent: a soft pastel shimmer travelling through its line. */
+  .shimmer {
+    background: linear-gradient(90deg, var(--text-metadata) 0%, var(--text-standard) 40%, var(--text-metadata) 80%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 2.2s linear infinite;
+  }
+  /* The one loud block: violet, lime type, contour lines. */
+  .hero {
+    background:
+      var(--hero-lines),
+      radial-gradient(ellipse 60% 80% at 100% 0%, rgba(212, 245, 94, 0.22), transparent 60%),
+      linear-gradient(135deg, #5a2fd1, #6d3df2 60%, #7d52ff);
+    color: #ffffff;
+  }
+  .pastel-ring {
+    background: conic-gradient(from 0deg, var(--violet, #6d3df2), #d4f55e, var(--violet, #6d3df2));
+  }
+  /* A hard offset shadow, like a sticker. */
+  .sticker {
+    box-shadow: var(--sticker);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+  .sticker:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--sticker-color);
+  }
+  .sticker:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--sticker-color);
+  }
 }
 
-/* Rendered memory files: quiet, readable markdown. */
-.prose-memory { line-height: 1.65; }
-.prose-memory h1 { font-size: 18px; font-weight: 600; margin: 0 0 10px; }
-.prose-memory h2 { font-size: 15px; font-weight: 600; margin: 18px 0 6px; }
-.prose-memory h3 { font-size: 13px; font-weight: 600; margin: 14px 0 4px; }
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+.animate-spin-slow { animation: spin-slow 3s linear infinite; }
+
+/* Thin, quiet scrollbars. */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-prominent) transparent;
+}
+
+/* Rendered markdown: memory files and messages. */
+.prose-memory { line-height: 1.6; }
+.prose-memory h1 { font-size: 20px; margin: 0 0 10px; }
+.prose-memory h2 { font-size: 16px; margin: 18px 0 6px; }
+.prose-memory h3 { font-size: 14px; margin: 14px 0 4px; }
 .prose-memory p { margin: 6px 0; }
 .prose-memory ul, .prose-memory ol { margin: 4px 0; padding-left: 18px; }
 .prose-memory ul { list-style: disc; }
 .prose-memory ol { list-style: decimal; }
 .prose-memory li { margin: 2px 0; }
-.prose-memory code { font-family: var(--font-mono); font-size: 12px; background: var(--muted); padding: 1px 4px; border-radius: 4px; }
-.prose-memory pre { background: var(--muted); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+.prose-memory code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-inset); padding: 1px 5px; border-radius: 6px; }
+.prose-memory pre { background: var(--surface-inset); padding: 10px 12px; border-radius: 12px; overflow-x: auto; }
 .prose-memory pre code { background: none; padding: 0; }
 .prose-memory table { border-collapse: collapse; margin: 8px 0; }
-.prose-memory th, .prose-memory td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+.prose-memory th, .prose-memory td { border: 1px solid var(--border-standard); padding: 4px 8px; text-align: left; }
+.prose-memory a { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Markdown inside a message bubble: no outer margins. */
+.bubble .prose-memory > :first-child { margin-top: 0; }
+.bubble .prose-memory > :last-child { margin-bottom: 0; }
+.bubble .prose-memory pre { background: var(--surface-raised); }

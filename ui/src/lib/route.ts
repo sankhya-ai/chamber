@@ -14,23 +14,35 @@ export function parse(hash: string): Route {
   const [kind, ...rest] = path.split("/");
   const arg = decodeURIComponent(rest.join("/"));
   const view: View =
-    kind === "work" ? { kind: "work" }
+    kind === "home" || kind === "activity" ? { kind: "activity" }
+    : kind === "agents" ? { kind: "agents" }
+    : kind === "chat" && arg ? { kind: "chat", id: arg }
+    : kind === "r" && arg ? { kind: "room", name: `#${arg}` }
+    : kind === "work" ? { kind: "repo", path: arg }
     : kind === "inbox" ? { kind: "inbox" }
     : kind === "all" ? { kind: "all" }
     : kind === "memory" ? { kind: "memory" }
+    : kind === "repo" ? { kind: "repo", path: arg }
+    : kind === "agent" && arg ? { kind: "tool", tool: arg }
     : kind === "project" && arg ? { kind: "project", path: arg }
     : kind === "c" && arg ? { kind: "channel", name: `#${arg}` }
     : kind === "p" && arg ? { kind: "person", owner: arg }
     : kind === "a" && arg ? { kind: "agent", agent: arg }
-    : { kind: "work" };
+    : { kind: "activity" };
   return { view, talk };
 }
 
 export function format({ view, talk }: Route): string {
   const path =
-    view.kind === "work" ? "work"
+    view.kind === "home" || view.kind === "activity" ? "activity"
+    : view.kind === "agents" ? "agents"
+    : view.kind === "chat" ? `chat/${encodeURIComponent(view.id)}`
+    : view.kind === "room" ? `r/${encodeURIComponent(view.name.slice(1))}`
+    : view.kind === "work" ? "work"
     : view.kind === "all" ? "all"
     : view.kind === "memory" ? "memory"
+    : view.kind === "repo" ? (view.path ? `work/${encodeURIComponent(view.path)}` : "work")
+    : view.kind === "tool" ? `agent/${encodeURIComponent(view.tool)}`
     : view.kind === "project" ? `project/${encodeURIComponent(view.path)}`
     : view.kind === "channel" ? `c/${encodeURIComponent(view.name.slice(1))}`
     : view.kind === "person" ? `p/${encodeURIComponent(view.owner)}`

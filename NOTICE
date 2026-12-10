@@ -1,9 +1,5 @@
 Chamber
-Copyright 2026 Tura Learn Inc.
+Copyright the Chamber authors.
 
-This product includes software developed at Tura Learn Inc. (https://turalearn.com).
-
-This product incorporates architectural ideas, UI interaction patterns, and concepts inspired by:
-- (none)
-  Copyright (c) 2024-2026 Block, Inc.
-  Licensed under the Apache License, Version 2.0.
+The emoji picker and search in the message composer (ui/src/components/Composer.tsx) are
+emoji-mart (https://github.com/missive/emoji-mart), MIT licence.

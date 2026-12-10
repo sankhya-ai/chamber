@@ -1,73 +1,99 @@
-import { BookOpen, Bot, Check, Cpu, Folder, Hash, Inbox, Layers, Moon, Plus, Search, Settings, Shield, Sun, UserPlus, Users, X } from "lucide-react";
-import { useState } from "react";
+import { Bell, Briefcase, Search, BookOpen, Hash, Moon, Plus, Settings, Shield, Sun, UserPlus, Users } from "lucide-react";
 
 import { Avatar } from "@/components/Avatar";
 import { ChamberSwitcher } from "@/components/ChamberSwitcher";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api } from "@/lib/api";
-import { inView, KIND, people, type BoardData, type View } from "@/lib/board";
 import { PlanNote } from "@/components/PlanNote";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { api, type AgentActivity, type Room } from "@/lib/api";
+import { inView, people, type BoardData, type Card, type View } from "@/lib/board";
+import { byTool, cap, isAgent } from "@/lib/look";
 import { cn } from "@/lib/utils";
+
+export type Scope = "all" | "solo" | "team";
+export interface Found {
+  kind: string;
+  project: string;
+  pid: number;
+}
 
 interface Props {
   data: BoardData | null;
+  rooms: Room[];
+  activity: AgentActivity[];
   view: View;
-  dark: boolean;
   pendingGatesCount?: number;
-  activeCoordinationCount?: number;
   awayActive?: boolean;
-  awayStatusText?: string;
   onView: (view: View) => void;
-  onSearch?: () => void;
-  onNewChannel: () => void;
+  onSearch: () => void;
+  onNewRoom: () => void;
+  onNewAgent: () => void;
+  found: Found[];
+  onAddFound: (found: Found) => void;
+  onIgnoreFound: (found: Found) => void;
   onInvite: () => void;
   onMembers: () => void;
   onGates?: () => void;
-  onCoordination?: () => void;
   onAway?: () => void;
-  onSettings?: () => void;
-  onTheme: () => void;
-  onOpenAgents?: () => void;
   onChanged: () => void;
+  dark: boolean;
+  /** Your data and agents have loaded: until then, no "add your first…" prompts (they'd flash and jump). */
+  ready: boolean;
+  onTheme: () => void;
+  onSettings: () => void;
 }
 
 const same = (a: View, b: View) => JSON.stringify(a) === JSON.stringify(b);
-const FOLDERS_SHOWN = 5;
 
-function Row({ active, onClick, children, end }: { active: boolean; onClick: () => void; children: React.ReactNode; end?: React.ReactNode }) {
+/** A chat's name: its title, without the "From claude-code.plank:" agents put in front. */
+export function chatTitle(c: Card): string {
+  const raw = c.title && c.title !== "undefined" ? c.title : String(c.last?.text || "");
+  const clean = raw.replace(/^(?:fyi\s+)?from\s+[\w./-]+(?:\s*\([^)]*\))?\s*[:—-]\s*/i, "").trim();
+  return clean || "Untitled chat";
+}
+
+/** Your solo chats: talks only you and your own agents are in. */
+export function soloChats(cards: Card[], me: string): Card[] {
+  return cards.filter((c) => !c.channel && c.with.length === 0 && c.people.some((p) => isAgent(p) && p.startsWith(`${me}/`))).sort((a, b) => b.updated - a.updated);
+}
+
+function Row({ active, onClick, children, end, strong }: { active: boolean; onClick: () => void; children: React.ReactNode; end?: React.ReactNode; strong?: boolean }) {
   return (
-    <div
-      role="button"
+    <button
+      type="button"
       onClick={onClick}
       className={cn(
-        "group flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground",
-        active && "bg-accent font-medium text-foreground",
+        "group flex h-8 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] text-text-subtle transition-colors hover:bg-affordance-hover hover:text-text-standard",
+        strong && "font-medium text-text-standard",
+        active && "bg-affordance-selected font-medium text-text-standard hover:bg-affordance-selected",
       )}
     >
       {children}
-      {end ? <span className="ml-auto flex items-center">{end}</span> : null}
-    </div>
+      {end ? <span className="ml-auto flex shrink-0 items-center">{end}</span> : null}
+    </button>
   );
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function Sub({ title, action, onClick, active }: { title: string; action?: React.ReactNode; onClick?: () => void; active?: boolean }) {
   return (
-    <div className="mt-5">
-      <div className="mb-1 flex h-6 items-center justify-between px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-        {title}
-        {action}
-      </div>
-      <div className="flex flex-col gap-px">{children}</div>
+    <div className="mt-1.5 mb-0.5 flex h-6 items-center justify-between pr-1 pl-2.5 text-[12.5px] text-text-metadata">
+      {onClick ? (
+        <button type="button" onClick={onClick} className={cn("-ml-1 rounded-md px-1 hover:text-text-standard", active && "font-medium text-text-standard")} title={`All ${title.toLowerCase()}`}>
+          {title}
+        </button>
+      ) : (
+        title
+      )}
+      {action}
     </div>
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: (e: React.MouseEvent) => void; children: React.ReactNode }) {
+function Add({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button aria-label={label} onClick={onClick} className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
-          {children}
+        <button aria-label={label} onClick={onClick} className="inline-flex size-6 items-center justify-center rounded-full text-text-metadata hover:bg-affordance-hover hover:text-text-standard">
+          <Plus className="size-3.5" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>
@@ -75,282 +101,181 @@ function IconButton({ label, onClick, children }: { label: string; onClick: (e: 
   );
 }
 
-/** Slack's sidebar: inbox, channels, people, approval gates, your agents. */
-export function Sidebar({
-  data,
-  view,
-  dark,
-  pendingGatesCount = 0,
-  activeCoordinationCount = 0,
-  awayActive = false,
-  awayStatusText = "",
-  onView,
-  onSearch,
-  onNewChannel,
-  onInvite,
-  onMembers,
-  onGates,
-  onCoordination,
-  onAway,
-  onSettings,
-  onTheme,
-  onOpenAgents,
-  onChanged,
-}: Props) {
-  const [naming, setNaming] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [showAllFolders, setShowAllFolders] = useState(false);
-  // Folders with an agent running first; past a handful, the rest wait behind "Show more".
-  const projects = [...(data?.projects ?? [])].sort((a, b) => Number(b.agents.some((x) => x.online)) - Number(a.agents.some((x) => x.online)));
-  const me = data?.me ?? "";
-  const waiting = data ? data.cards.filter((c) => c.unread).length : 0;
-  const unread = (v: View) => (data ? inView(data.cards, v, data.projects).filter((c) => c.unread).length : 0);
-
-  const act = async (work: () => Promise<unknown>, done?: string) => {
-    try {
-      await work();
-      if (done) setNote(done);
-      onChanged();
-    } catch (e) {
-      setNote(String((e as Error).message));
-    }
-  };
-
-  const addProject = () =>
-    act(async () => {
-      const picked = await api.pickFolder();
-      if (!picked.path) return;
-      await api.addWorkspace(picked.path);
-      setNote(`Added ${picked.path.split("/").pop()}. Restart its coding agents to connect.`);
-    });
-
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col px-2 pt-3 pb-2">
-      <div className="flex items-center justify-between gap-2 px-1 pb-3">
-        <ChamberSwitcher data={data} onChanged={onChanged} />
-        <div className="flex shrink-0 items-center gap-1.5">
-          {data?.quota ? (
-            <span
-              className={cn(
-                "rounded px-1.5 py-0.5 text-[10px] font-medium tracking-tight",
-                data.quota.warning
-                  ? "bg-[#c5b4e3]/20 text-[#604988] dark:text-[#c5b4e3]"
-                  : "bg-muted text-muted-foreground"
-              )}
-              title={`Cloudflare DO Daily Quota: ${data.quota.dailyRequests.toLocaleString()} / ${data.quota.dailyRequestsLimit.toLocaleString()} requests (${data.quota.requestsPercentage}%)`}
-            >
-              CF {data.quota.requestsPercentage}%
-            </span>
-          ) : null}
-          <span className={cn("size-2 rounded-full", data?.connected ? "bg-online" : "bg-waiting")} title={data?.connected ? (data.verified ? "Connected · verified chamber" : "Connected") : data?.problem || "Connecting…"} />
-        </div>
-      </div>
-      {/* Joining a verified chamber waits for the admin's app; say so where it's seen, not in a tooltip. */}
-      {!data?.connected && /admin/.test(data?.problem || "") ? (
-        <p className="mx-3 mb-2 rounded-md bg-muted px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">{data?.problem}</p>
-      ) : null}
-
-      <nav className="scroll-thin flex-1 overflow-y-auto">
-        <Row
-          active={false}
-          onClick={() => onSearch?.()}
-          end={
-            <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground border border-border/60">
-              ⌘K
-            </span>
-          }
-        >
-          <Search className="size-4 text-muted-foreground" /> Search
-        </Row>
-        <Row
-          active={same(view, { kind: "work" })}
-          onClick={() => onView({ kind: "work" })}
-          end={
-            pendingGatesCount > 0 ? (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {pendingGatesCount}
-              </span>
-            ) : activeCoordinationCount > 0 ? (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold text-foreground">
-                {activeCoordinationCount}
-              </span>
-            ) : null
-          }
-        >
-          <Cpu className="size-4" /> Team Work
-        </Row>
-        <Row active={same(view, { kind: "inbox" })} onClick={() => onView({ kind: "inbox" })} end={waiting ? <Count n={waiting} /> : null}>
-          <Inbox className="size-4" /> Inbox
-        </Row>
-        <Row active={same(view, { kind: "all" })} onClick={() => onView({ kind: "all" })}>
-          <Layers className="size-4" /> All talks
-        </Row>
-        <Row
-          active={false}
-          onClick={() => onCoordination?.()}
-          end={
-            activeCoordinationCount > 0 ? (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {activeCoordinationCount}
-              </span>
-            ) : null
-          }
-        >
-          <Cpu className="size-4 text-muted-foreground" /> Agent Tasks
-        </Row>
-        <Row
-          active={false}
-          onClick={() => onGates?.()}
-          end={
-            pendingGatesCount > 0 ? (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {pendingGatesCount}
-              </span>
-            ) : null
-          }
-        >
-          <Shield className="size-4 text-muted-foreground" /> Approval Gates
-        </Row>
-        <Row active={same(view, { kind: "memory" })} onClick={() => onView({ kind: "memory" })}>
-          <BookOpen className="size-4" /> Team Memory
-        </Row>
-
-        <Section title="Channels" action={<IconButton label="New or join a channel" onClick={onNewChannel}><Plus className="size-3.5" /></IconButton>}>
-          {(data?.channels ?? []).filter((c) => c.joined).map((c) => {
-            const v: View = { kind: "channel", name: c.name };
-            return (
-              <Row key={c.name} active={same(view, v)} onClick={() => onView(v)} end={unread(v) ? <Count n={unread(v)} /> : null}>
-                <Hash className="size-3.5" /> {c.name.slice(1)}
-              </Row>
-            );
-          })}
-        </Section>
-
-        <Section title="People">
-          {people(data).map(({ owner, online }) => {
-            const v: View = { kind: "person", owner };
-            return (
-              <Row key={owner} active={same(view, v)} onClick={() => onView(v)} end={unread(v) ? <Count n={unread(v)} /> : null}>
-                <Avatar name={owner} size={18} online={online} /> <span className="capitalize">{owner}</span>
-              </Row>
-            );
-          })}
-          {people(data).length === 0 ? <p className="px-2 text-muted-foreground">Nobody yet. Invite someone.</p> : null}
-        </Section>
-
-        <Section
-          title="Agents & Workspaces"
-          action={
-            <div className="flex items-center gap-0.5">
-              {onOpenAgents ? (
-                <IconButton label="Inspect coding agents" onClick={onOpenAgents}>
-                  <Bot className="size-3.5" />
-                </IconButton>
-              ) : null}
-              <IconButton label="Add a project folder" onClick={() => void addProject()}>
-                <Plus className="size-3.5" />
-              </IconButton>
-            </div>
-          }
-        >
-          {awayActive ? (
-            <Row
-              active={false}
-              onClick={() => onAway?.()}
-              end={
-                <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground font-medium">
-                  auto-reply
-                </span>
-              }
-            >
-              <Bot className="size-3.5 text-muted-foreground shrink-0" />
-              <span className="truncate">@{me}/away</span>
-            </Row>
-          ) : null}
-
-          {(showAllFolders ? projects : projects.slice(0, FOLDERS_SHOWN)).map((p) => {
-            const v: View = p.path ? { kind: "project", path: p.path } : { kind: "agent", agent: p.agents[0].agent };
-            const running = p.agents.filter((a) => a.online).map((a) => KIND[a.kind] ?? a.kind);
-            return (
-              <Row
-                key={p.path || p.agents[0].agent}
-                active={same(view, v)}
-                onClick={() => onView(v)}
-                end={
-                  <>
-                    {running.length ? <span className="max-w-20 truncate text-[10px] text-[#36634d] group-hover:hidden dark:text-[#a8cbbb]">{running.join(", ")}</span> : null}
-                    {p.path ? (
-                      <button
-                        aria-label="Remove from the chamber"
-                        title="Remove from the chamber"
-                        className="hidden size-4 shrink-0 items-center justify-center rounded text-muted-foreground group-hover:inline-flex hover:text-foreground"
-                        onClick={(e) => (e.stopPropagation(), void act(() => api.removeWorkspace(p.path), `${p.name} is out of the chamber.`))}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    ) : null}
-                  </>
-                }
-              >
-                <Folder className={cn("size-3.5 shrink-0", running.length ? "text-online" : "text-muted-foreground/60")} />
-                <span className="truncate" title={`${p.path || p.name}\n${p.agents.map((a) => `${KIND[a.kind] ?? a.kind}${a.online ? " (running)" : ""}`).join(", ")}`}>
-                  {p.path ? (p.name || p.path.split(/[\\/]/).pop() || "project") : (KIND[p.agents[0]?.kind] ?? p.name ?? "agent")}
-                </span>
-              </Row>
-            );
-          })}
-          {projects.length > FOLDERS_SHOWN ? (
-            <button type="button" onClick={() => setShowAllFolders(!showAllFolders)} className="px-2 py-1 text-left text-[12px] text-muted-foreground hover:text-foreground">
-              {showAllFolders ? "Show fewer" : `Show ${projects.length - FOLDERS_SHOWN} more`}
-            </button>
-          ) : null}
-          {!(data?.projects ?? []).length && !awayActive ? <p className="px-2 text-muted-foreground">Add a project folder to put its coding agents in the chamber.</p> : null}
-        </Section>
-      </nav>
-
-      {note ? <p className="mx-2 mb-2 cursor-pointer text-[12px] text-muted-foreground" onClick={() => setNote("")}>{note}</p> : null}
-
-      <div className="flex flex-col gap-1 border-t px-1 pt-2">
-        <div className="flex items-center gap-2">
-        {naming === null ? (
-          <button onClick={() => setNaming(me)} title="Your name: teammates reach you as @name. Click to change." className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-left hover:bg-accent">
-            <Avatar name={me || "?"} size={24} online={data?.connected ?? true} />
-            <span className="truncate text-sm">@{me}</span>
-          </button>
-        ) : (
-          <form className="flex flex-1 items-center gap-1" onSubmit={(e) => (e.preventDefault(), void act(() => api.setName(naming), `You are @${naming.toLowerCase()} now.`).then(() => setNaming(null)))}>
-            <input autoFocus value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} className="h-7 min-w-0 flex-1 rounded-md border bg-background px-2 outline-none focus:border-ring text-xs" />
-            <IconButton label="Save" onClick={() => undefined}><Check className="size-3.5" /></IconButton>
-          </form>
-        )}
-
-        <button
-          onClick={onAway}
-          title={awayActive ? `Away responder active: ${awayStatusText}` : "Click to enable Away Mode"}
-          className={cn(
-            "flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium border transition-colors",
-            awayActive
-              ? "border-border bg-muted/40 text-foreground"
-              : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-          )}
-        >
-          <span className={cn("size-2 rounded-full", awayActive ? "bg-[#8db8d5]" : "bg-[#a8cbbb]")} />
-          <span>{awayActive ? "Away" : "Active"}</span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button aria-label={label} onClick={onClick} className="inline-flex size-8 items-center justify-center rounded-full text-text-metadata hover:bg-affordance-hover hover:text-text-standard">
+          {children}
         </button>
-        </div>
-
-        <PlanNote />
-        <div className="flex items-center justify-between px-1">
-        {data?.admin ? <IconButton label="Invite a teammate" onClick={onInvite}><UserPlus className="size-4" /></IconButton> : null}
-        <IconButton label="Members" onClick={onMembers}><Users className="size-4" /></IconButton>
-        {onSettings ? <IconButton label="Settings" onClick={onSettings}><Settings className="size-4" /></IconButton> : null}
-        <IconButton label={dark ? "Light mode" : "Dark mode"} onClick={onTheme}>{dark ? <Sun className="size-4" /> : <Moon className="size-4" />}</IconButton>
-        </div>
-      </div>
-    </aside>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
-function Count({ n }: { n: number }) {
-  return <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-waiting px-1 text-[10px] font-semibold text-white">{n}</span>;
+const KIND_NAME: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", cursor: "Cursor", gemini: "Gemini CLI" };
+
+const Dot = () => <span className="size-1.5 rounded-full bg-text-standard" />;
+
+/** The sidebar: Activity, My work, Channels, Agents, Direct messages, Memory. */
+export function Sidebar({ onSearch, data, rooms, activity, view, pendingGatesCount = 0, awayActive = false, onView, onNewAgent, found, onAddFound, onIgnoreFound, onInvite, onMembers, onGates, onAway, onChanged, dark, ready, onTheme, onSettings, onNewRoom }: Props) {
+  const me = data?.me ?? "";
+  const solo = data?.solo ?? false;
+  const running = new Set(activity.filter((a) => a.state === "running").map((a) => a.agent));
+  const joined = rooms.filter((r) => r.joined);
+  const unread = (v: View) => (data ? inView(data.cards, v, data.projects).filter((c) => c.unread).length : 0);
+  const agents = activity;
+  const tools = byTool(activity);
+  const repos = data?.repos ?? [];
+  const busy = running.size > 0;
+
+  return (
+    <aside className="flex h-full w-[260px] shrink-0 flex-col pt-2 pr-2 pb-2.5">
+      <div className="flex items-center justify-between gap-2 px-1 pb-3">
+        <ChamberSwitcher data={data} onChanged={onChanged} />
+        <span
+          className={cn("mr-1 size-2 shrink-0 rounded-full", solo ? "bg-[var(--accent-strong)]" : data?.connected ? "bg-status-online" : "bg-[var(--border-prominent)]")}
+          title={solo ? "Just you: no team yet" : data?.connected ? "Connected" : data?.problem || "Connecting…"}
+        />
+      </div>
+
+      <button onClick={onSearch} className="mx-1 mb-2 flex h-8 items-center gap-2 rounded-full bg-surface-inset px-3 text-label text-text-metadata hover:bg-affordance-hover">
+        <Search className="size-4" /> Search
+        <kbd className="ml-auto font-sans text-caption">⌘K</kbd>
+      </button>
+      <nav className="scroll-thin mt-1 flex-1 overflow-y-auto px-1">
+        <Row
+          active={view.kind === "activity" || view.kind === "home"}
+          onClick={() => onView({ kind: "activity" })}
+          end={pendingGatesCount ? <span className="rounded-full bg-affordance-prominent px-1.5 text-[11px] font-medium text-on-prominent">{pendingGatesCount}</span> : null}
+        >
+          <Bell className="size-4" /> Activity
+        </Row>
+
+        <Row active={view.kind === "repo"} onClick={() => onView({ kind: "repo", path: "" })} strong={repos.some((r) => r.unread)} end={busy ? <span className="size-1.5 animate-pulse rounded-full bg-status-working" /> : repos.some((r) => r.unread) ? <Dot /> : null}>
+          <Briefcase className="size-4" /> My work
+        </Row>
+
+        {/* Channels: with your teammates, like Slack. Any of anyone's agents can be asked there. */}
+        {solo ? null : (
+          <>
+            <Sub title="Channels" action={<Add label="New channel" onClick={onNewRoom} />} />
+            {joined.map((r) => {
+              const v: View = { kind: "room", name: r.name };
+              return (
+                <Row key={r.name} active={same(view, v)} onClick={() => onView(v)} strong={r.unread} end={r.unread ? <Dot /> : null}>
+                  <Hash className="size-4 opacity-70" /> <span className="truncate">{r.name.slice(1)}</span>
+                </Row>
+              );
+            })}
+            {ready && !joined.length ? (
+              <button onClick={onNewRoom} className="px-2.5 py-1 text-left text-caption text-text-metadata hover:text-text-standard">
+                Make a channel with your team →
+              </button>
+            ) : null}
+          </>
+        )}
+
+        <Sub title="Agents" onClick={() => onView({ kind: "agents" })} active={view.kind === "agents"} action={<Add label="Add an agent" onClick={onNewAgent} />} />
+        {found.map((f) => (
+          <div key={`${f.kind}|${f.project}`} className="mx-1 mb-2 rounded-2xl border bg-surface-raised p-3 shadow-xs">
+            <div className="flex items-center gap-2">
+              <Avatar name={`${me}/${f.kind}`} size={22} presence="running" />
+              <p className="min-w-0 flex-1 truncate text-caption">
+                <span className="font-medium text-text-standard">{KIND_NAME[f.kind] ?? f.kind}</span> is running in {f.project.split("/").pop()}
+              </p>
+            </div>
+            <div className="mt-2 flex gap-1.5">
+              <button onClick={() => onAddFound(f)} className="h-7 flex-1 rounded-full bg-affordance-prominent text-caption font-medium text-on-prominent">
+                Add it here
+              </button>
+              <button onClick={() => onIgnoreFound(f)} className="h-7 rounded-full px-3 text-caption text-text-metadata hover:bg-affordance-hover">
+                Not now
+              </button>
+            </div>
+          </div>
+        ))}
+        {tools.map((t) => {
+          const busy = t.repos.find((r) => r.state === "running");
+          return (
+            <Row key={t.tool} active={same(view, { kind: "tool", tool: t.tool })} onClick={() => onView({ kind: "tool", tool: t.tool })} end={busy ? <span className="shimmer max-w-24 truncate text-caption">in {(busy.project ?? "").split("/").pop()}</span> : null}>
+              <Avatar name={t.lead.agent} size={20} presence={busy ? "running" : t.lead.state} />
+              <span className="truncate">{t.name}</span>
+              {!solo && t.lead.team ? <Users className="size-3 shrink-0 text-text-metadata" aria-label="On your team" /> : null}
+            </Row>
+          );
+        })}
+        {ready && !agents.length ? (
+          <button onClick={onNewAgent} className="mx-1 mt-1 rounded-xl border border-dashed border-border-strong px-3 py-2.5 text-left text-caption text-text-subtle hover:bg-affordance-hover">
+            Add your first agent: Claude Code, Codex, Antigravity…
+          </button>
+        ) : null}
+
+        {solo ? (
+          <div className="mx-1 mt-5 rounded-2xl border-2 border-dashed border-border-strong p-3.5">
+            <p className="text-label font-medium">Bring in your team</p>
+            <p className="mt-1 text-caption text-text-subtle">Share a repo and your teammates' agents can ask yours, and yours theirs.</p>
+            <button onClick={() => void api.addChamber().then(onChanged)} className="sticker mt-3 h-8 rounded-full bg-affordance-prominent px-3.5 text-caption font-medium text-on-prominent">
+              Create or join a team
+            </button>
+          </div>
+        ) : (
+          <>
+            <Sub title="Direct messages" />
+            {people(data).map(({ owner, online }) => {
+              const v: View = { kind: "person", owner };
+              const n = unread(v);
+              return (
+                <Row key={owner} active={same(view, v)} onClick={() => onView(v)} strong={n > 0} end={n ? <Dot /> : null}>
+                  <Avatar name={owner} size={20} online={online} /> <span className="truncate">{cap(owner)}</span>
+                </Row>
+              );
+            })}
+            {ready && !people(data).length ? (
+              <button onClick={onInvite} className="px-2.5 py-1 text-left text-caption text-text-metadata hover:text-text-standard">
+                Invite a teammate →
+              </button>
+            ) : null}
+            <div className="mt-3">
+              <Row active={view.kind === "memory"} onClick={() => onView({ kind: "memory" })}>
+                <BookOpen className="size-4 opacity-70" /> <span className="truncate">Memory</span>
+              </Row>
+            </div>
+          </>
+        )}
+      </nav>
+
+      {pendingGatesCount ? (
+        <button onClick={onGates} className="mx-1 mb-2 flex items-center gap-2 rounded-2xl bg-[var(--accent-fill)] px-3 py-2 text-left text-label text-[var(--accent-ink)]">
+          <Shield className="size-4" /> {pendingGatesCount} waiting for your approval
+        </button>
+      ) : null}
+      <PlanNote />
+      <div className="mt-1 flex items-center gap-1 px-1" style={data ? undefined : { visibility: "hidden" }}>
+        <button onClick={onSettings} aria-label="You and settings" className="mr-1 rounded-full">
+          <Avatar name={me || "?"} size={28} />
+        </button>
+        {data?.admin && !solo ? (
+          <IconButton label="Invite a teammate" onClick={onInvite}>
+            <UserPlus className="size-4" />
+          </IconButton>
+        ) : null}
+        {!solo ? (
+          <IconButton label="Members" onClick={onMembers}>
+            <Users className="size-4" />
+          </IconButton>
+        ) : null}
+        <IconButton label={dark ? "Light mode" : "Dark mode"} onClick={onTheme}>
+          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </IconButton>
+        <IconButton label="Settings" onClick={onSettings}>
+          <Settings className="size-4" />
+        </IconButton>
+        <button onClick={onAway} title="Away: your agents answer teammates while you're gone" className={cn("ml-auto rounded-full px-3 py-1 text-caption font-medium", awayActive ? "bg-[var(--accent-fill)] text-[var(--accent-ink)]" : "text-text-metadata hover:bg-affordance-hover")}>
+          {awayActive ? "Away" : "Here"}
+        </button>
+      </div>
+    </aside>
+  );
 }
