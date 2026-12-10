@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { onChange } from "../lib/live";
 
 import { AgentHeader } from "@/components/AgentHeader";
 import { Avatar } from "@/components/Avatar";
@@ -35,10 +36,10 @@ export function DirectView({ other, data, activity, onChanged, onAgent }: { othe
         () => alive && setMessages((prev) => prev ?? []),
       );
     void load(true);
-    const timer = setInterval(() => void load(!document.hidden), 2500);
+    const stop = onChange(["messages"], () => void load(!document.hidden));
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [other]);
   useEffect(() => {

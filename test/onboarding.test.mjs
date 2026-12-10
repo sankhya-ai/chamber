@@ -116,7 +116,7 @@ const repo = new URL("..", import.meta.url).pathname;
 test("the shipped skill is the one in skills/chamber, and covers what a person asks for", () => {
   assert.equal(SKILL, readFileSync(join(repo, "skills/chamber/SKILL.md"), "utf8"), "run node scripts/skill.mjs");
   assert.match(SKILL, /^---\nname: chamber\ndescription: .+\n---\n/);
-  for (const command of ["chamber doctor", "get.sh", "chamber deploy . --as", "chamber new --relay cloud", "chamber join '", "chamber invite <their name>", "chamber setup ", "chamber app", "chamber revoke"]) {
+  for (const command of ["chamber doctor", "get.sh", "chamber deploy . --as", "chamber new --relay https://", "chamber relay update", "chamber join '", "chamber invite <their name>", "chamber setup ", "chamber app", "chamber revoke"]) {
     assert.ok(SKILL.includes(command), command);
   }
   assert.match(SKILL, /Never send or post it yourself/);

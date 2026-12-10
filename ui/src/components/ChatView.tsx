@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { onChange } from "../lib/live";
 
 import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Group, group, Loading, nameOf } from "@/components/ChamberView";
@@ -29,10 +30,10 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
         () => alive && setMissing(true),
       );
     void load();
-    const timer = setInterval(() => void load(), 2500);
+    const stop = onChange(["messages"], () => void load());
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [id]);
   useEffect(() => {

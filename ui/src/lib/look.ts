@@ -38,7 +38,9 @@ export function agentLabel(agent: string): string {
   const name = agent.split("/")[1] ?? agent;
   // One agent per tool: the folder it's working in is shown where it matters, not in its name.
   const [kind] = name.split(".");
-  return KIND[kind] ?? kind;
+  // Short handles people type (@nitin/claude) read as the tool's name, capitalised like the rest.
+  const tool = kind === "claude" ? "claude-code" : kind === "agy" ? "antigravity" : kind;
+  return KIND[tool] ?? cap(tool);
 }
 
 /** Is this address an agent (not a person's app or terminal)? */

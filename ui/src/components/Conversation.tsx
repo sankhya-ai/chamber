@@ -1,4 +1,5 @@
 import { Bot, Check, Copy, FileText, GitBranch, Hash, X } from "lucide-react";
+import { onChange } from "../lib/live";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
@@ -56,10 +57,10 @@ export function Conversation({ talkId, me, to: fixedTo, people, channels = [], o
         () => undefined
       );
     void load();
-    const timer = setInterval(load, 2500);
+    const stop = onChange(["messages"], () => void load());
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [talkId]);
 

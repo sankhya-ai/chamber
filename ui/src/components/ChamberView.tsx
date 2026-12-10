@@ -1,11 +1,12 @@
 import { FileText, FolderGit2, Github, PanelRight, Play, Plus, X } from "lucide-react";
+import { onChange } from "../lib/live";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Composer } from "@/components/Composer";
 import { Markdown } from "@/components/Markdown";
 import { api, type AgentActivity, type Room, type RoomMessage } from "@/lib/api";
-import { ago, type BoardData } from "@/lib/board";
+import { agoPhrase, type BoardData } from "@/lib/board";
 import { agentLabel, cap, isAgent, kindOf, repoLink, shortRepo, toolName } from "@/lib/look";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +43,8 @@ export function ChamberView({
   const [info, setInfo] = useState(() => localStorage.getItem("chamber:info") !== "0");
   const [seed, setSeed] = useState({ text: "", n: 0 });
   const [notes, setNotes] = useState<string[]>([]);
+  // Teammates' agents working on something asked here: what each is doing, until it answers.
+  const [theirs, setTheirs] = useState<{ thread: string; by: string; text: string }[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -53,11 +56,13 @@ export function ChamberView({
         (r) => alive && setMessages((prev) => (JSON.stringify(prev) === JSON.stringify(r.messages) ? prev : r.messages)),
         () => alive && setMessages((prev) => prev ?? []),
       );
+    const steps = () => api.progress().then((p) => alive && setTheirs(p.progress.filter((x) => x.channel === room.name)), () => undefined);
     void load(true);
-    const timer = setInterval(() => void load(!document.hidden), 2500);
+    void steps();
+    const stop = onChange(["messages", "progress"], () => (void load(!document.hidden), void steps()));
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [room.name]);
 
@@ -195,6 +200,15 @@ export function ChamberView({
                 {groups.map((g) => (
                   <Group key={g.items[0].id} group={g} me={me} all={messages} onOpenAgent={onOpenAgent} />
                 ))}
+                {theirs.map((p) => (
+                  <div key={p.thread} className="mt-4 flex items-center gap-3 rounded-2xl px-2 py-1.5">
+                    <Avatar name={p.by} size={32} presence="running" />
+                    <div className="min-w-0">
+                      <span className="text-label font-medium">{nameOf(p.by, me)}</span>
+                      <p className="shimmer truncate text-body">{p.text}</p>
+                    </div>
+                  </div>
+                ))}
                 {working.map((a) => (
                   <div key={a.agent} className="mt-4 flex items-center gap-3 rounded-2xl px-2 py-1.5">
                     <Avatar name={a.agent} size={32} presence="running" />
@@ -233,11 +247,44 @@ export function ChamberView({
               return `Your ${toolName(head === "claude" ? "claude-code" : head)}${repo.length ? ` in ${repo.join(".")}` : ""}`;
             }}
             seed={seed}
+            recipients={(text) => {
+              // Who this reaches: agents only when @-named as agents. "@ashish" is the person, and his
+              // agents never see it: say so before it's sent, with the address that would reach one.
+              const named = [...new Set([...text.matchAll(/(?:^|\s)@([a-z0-9][\w.-]*(?:\/[a-z0-9][\w.-]*)?)/gi)].map((m) => m[1].toLowerCase().replace(/[.]+$/, "")))];
+              const agents = named.filter((n) => n.includes("/") || (["claude", "codex", "cursor", "gemini", "antigravity", "agy"].includes(n.split(".")[0])));
+              const persons = named.filter((n) => !agents.includes(n) && room.people.includes(n) && n !== me);
+              if (!agents.length && !persons.length) return null;
+              const hint = !agents.length ? persons.find((p) => [...room.agents, ...(data?.agents ?? []).map((a) => a.agent)].some((a) => a.startsWith(`${p}/`))) : undefined;
+              return (
+                <>
+                  <span className="text-caption text-text-metadata">to</span>
+                  {agents.map((a) => (
+                    <span key={a} className="inline-flex h-7 items-center gap-1.5 rounded-full bg-surface-inset px-2.5 text-caption font-medium" title="An agent: it reads this and answers">
+                      {agentChip(a, me)}
+                    </span>
+                  ))}
+                  {persons.map((p) => (
+                    <span key={p} className="inline-flex h-7 items-center rounded-full bg-surface-inset px-2.5 text-caption font-medium" title="A person: their agents don't see this">
+                      {cap(p)}
+                    </span>
+                  ))}
+                  {hint ? <span className="truncate text-caption text-text-metadata">· not their agent: write @{hint}/claude to ask it</span> : null}
+                </>
+              );
+            }}
             onSend={async (text, files) => {
               stick.current = true;
               const sent = await api.postRoom(room.name, text, files ?? []);
               const said = sent.handed.map((h) =>
-                h.how === "refused" ? `${nameOf(h.agent, me)} can't be asked by you` : h.how === "queued" ? `${nameOf(h.agent, me)} is on it${h.note ? ` · ${h.note}` : ""}` : `${nameOf(h.agent, me)} has it`,
+                h.how === "refused"
+                  ? `${nameOf(h.agent, me)} can't be asked by you`
+                  : h.how === "queued"
+                    ? `${nameOf(h.agent, me)} is on it${h.note ? ` · ${h.note}` : ""}`
+                    : h.how === "waiting"
+                      ? `${cap(h.agent.split("/")[0])}'s app is closed: ${nameOf(h.agent, me)} gets this when it opens`
+                      : h.how === "delivered"
+                        ? `Delivered to ${cap(h.agent.split("/")[0])}'s app`
+                        : `${nameOf(h.agent, me)} has it`,
               );
               if (sent.offline) said.push("Teammates will see this when you're back online");
               setNotes(said);
@@ -266,6 +313,14 @@ interface MessageGroup {
 }
 
 const dayOf = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+
+/** An @-address as the composer's chip says it: "Your Claude Code", "Nitin's Codex". */
+function agentChip(address: string, me: string): string {
+  const [owner, name] = address.includes("/") ? address.split("/") : [me, address];
+  const head = name.split(".")[0];
+  const tool = toolName(head === "claude" ? "claude-code" : head === "agy" ? "antigravity" : head);
+  return `${owner === me ? "Your" : `${cap(owner)}'s`} ${tool}`;
+}
 
 /** One sender's messages close together are one group: one avatar, one name. */
 const toOf = (m: RoomMessage) => (m.toAll ?? [m.to]).join(",");
@@ -331,8 +386,10 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
                   ))}
                 </div>
               ) : null}
+              {m.unsent ? <p className="mt-1 text-caption text-text-metadata">Not with teammates yet: it goes out when the relay is back</p> : null}
             </div>
           ))}
+          {agent && first.reply_to ? <SaveFact message={g.items.at(-1)!} by={g.by} /> : null}
           {Object.entries(g.items.at(-1)?.reactions ?? {}).length ? (
             <div className="flex gap-1 pl-1">
               {Object.entries(g.items.at(-1)?.reactions ?? {}).map(([emoji, who]) => (
@@ -345,6 +402,49 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
         </div>
       </div>
     </>
+  );
+}
+
+/** An agent's answer, kept for the whole team: the person trims it to one line, and saving it is their approval. */
+function SaveFact({ message, by }: { message: RoomMessage; by: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [problem, setProblem] = useState("");
+  if (state === "saved") return <p className="pl-1 text-caption text-text-metadata">Saved for the team: every agent's next session starts with it.</p>;
+  if (!open)
+    return (
+      <button
+        onClick={() => {
+          const answer = String(message.text || "").split(/\n+— (answered from|.*sent by their agent)/)[0].replace(/\s+/g, " ").trim();
+          setText(answer.length > 300 ? `${answer.slice(0, 297)}…` : answer);
+          setOpen(true);
+        }}
+        className="hidden rounded-full px-2 py-0.5 text-caption text-text-metadata group-hover/m:inline-flex hover:bg-affordance-hover hover:text-text-standard"
+      >
+        Save as team fact
+      </button>
+    );
+  const save = () => {
+    setState("saving");
+    setProblem("");
+    api.saveFact({ text, id: message.id, by }).then(
+      () => setState("saved"),
+      (e: Error) => (setState("idle"), setProblem(e.message)),
+    );
+  };
+  return (
+    <div className="w-full max-w-xl rounded-2xl border bg-surface-raised p-3">
+      <p className="text-caption text-text-metadata">One line every agent on the team should know. Trim it to the fact.</p>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={400} className="mt-2 w-full resize-none rounded-xl border bg-transparent px-3 py-2 text-body outline-none focus:border-[var(--accent-strong)]" />
+      {problem ? <p className="mt-1 text-caption text-[var(--danger,#c0392b)]">{problem}</p> : null}
+      <div className="mt-2 flex justify-end gap-2">
+        <button onClick={() => setOpen(false)} className="rounded-full px-3 py-1 text-caption hover:bg-affordance-hover">Cancel</button>
+        <button onClick={save} disabled={state === "saving" || text.trim().length < 8} className="rounded-full bg-affordance-prominent px-3 py-1 text-caption font-medium text-on-prominent disabled:opacity-50">
+          {state === "saving" ? "Saving…" : "Save for the team"}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -363,7 +463,7 @@ function Intro({ room, me, agents, onAsk }: { room: Room; me: string; agents: st
       <p className="mt-1.5 max-w-prose text-body text-text-subtle">
         {room.purpose ? `${room.purpose}${/[.!?]$/.test(room.purpose.trim()) ? "" : "."} ` : ""}
         Everyone here sees what's said. Mention an agent with @ to ask it: yours answer from your machine, teammates' from theirs.
-        {room.by ? ` Started by ${room.by === me ? "you" : cap(room.by)}${room.created ? ` ${ago(room.created)} ago` : ""}.` : ""}
+        {room.by ? ` Started by ${room.by === me ? "you" : cap(room.by)}${room.created ? ` ${agoPhrase(room.created)}` : ""}.` : ""}
       </p>
       {agents.length ? (
         <div className="mt-4 flex flex-wrap gap-2">

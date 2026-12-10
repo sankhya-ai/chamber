@@ -5,7 +5,7 @@ import { Seg } from "@/components/AgentsView";
 import { Avatar } from "@/components/Avatar";
 import { nameOf } from "@/components/ChamberView";
 import { api, type AgentActivity, type RoomMessage } from "@/lib/api";
-import { ago, type BoardData, type View } from "@/lib/board";
+import { ago, agoPhrase, type BoardData, type View } from "@/lib/board";
 import { byTool, kindOf, toolName } from "@/lib/look";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +47,7 @@ export function ToolView({ tool, data, activity, onView, onChanged }: { tool: st
       ? "Not installed on this machine"
       : lead.state === "closed"
         ? "Closed. Starts when you ask it something."
-        : `Open${lead.lastActive ? ` · active ${ago(lead.lastActive)} ago` : ""}`;
+        : `Open${lead.lastActive ? ` · active ${agoPhrase(lead.lastActive)}` : ""}`;
 
   return (
     <div className="scroll-thin flex-1 overflow-y-auto">

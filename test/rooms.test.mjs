@@ -208,3 +208,92 @@ test("@claude.plank in a channel: your Claude Code in that repo; bare @claude: t
   assert.deepEqual(ask("@claude look"), ["ashish/claude-code.chamber"]);
   assert.deepEqual(ask("@ashish/claude-code.plank exact"), ["ashish/claude-code.plank"]);
 });
+
+test("asking a teammate's agent in a channel says whether their app has it or it waits", async () => {
+  const { Board } = await import("../lib/board.mjs");
+  const { loadConfig } = await import("../lib/inbox.mjs");
+  const board = new Board(loadConfig());
+  board.roomRecords = async () => ({});
+  let online = ["nitin/board"];
+  board.seat.send = async (to) => ({ id: "a".repeat(32), thread: "a".repeat(32), to, delivered: online, held: false });
+  const first = await board.post("#plank", "@nitin/claude does /v2 paginate? @paarth/codex too");
+  const by = Object.fromEntries(first.handed.map((h) => [h.agent, h.how]));
+  assert.equal(by["nitin/claude"], "delivered");
+  assert.equal(by["paarth/codex"], "waiting", "Paarth's app isn't connected");
+  online = [];
+  const plain = await board.post("#plank", "morning all, @nitin");
+  assert.deepEqual(plain.handed, [], "a person isn't an agent: nothing handed");
+});
+
+test("Chamber's own notices never wake or stop an agent; a teammate's message does, and brings them along", async () => {
+  const { wait } = await import("../lib/hooks.mjs");
+  const inbox = new Inbox("ashish/claude-code.quiet");
+  inbox.add({ id: "n".repeat(32), from: "chamber", to: inbox.agent, type: "notice", title: "Overlap with x", text: "x", ts: Date.now() });
+  assert.equal(inbox.hasUrgent(), false);
+  assert.equal(await wait("claude-code.quiet", { pollMs: 10, maxMs: 80, env: {} }), 0, "slept through the notice");
+  assert.equal(inbox.unseen().length, 1, "still there for the next tool call");
+  inbox.add({ id: "m".repeat(32), from: "nitin/claude-code.api", to: inbox.agent, type: "message", text: "which port?", ts: Date.now() });
+  assert.equal(await wait("claude-code.quiet", { pollMs: 10, maxMs: 2000, env: {} }), 2, "woken by the question");
+  assert.equal(inbox.unseen().length, 0, "the notice came with it");
+});
+
+test("said in a channel while the relay is down: kept, shown as not sent, then sent under the same id", async () => {
+  const { Board } = await import("../lib/board.mjs");
+  const { loadConfig } = await import("../lib/inbox.mjs");
+  const board = new Board(loadConfig());
+  board.roomRecords = async () => ({});
+  board.seat.send = async () => {
+    throw new Error("not connected to the line (relay unreachable)");
+  };
+  const posted = await board.post("#plank", "the deploy is paused, don't merge");
+  assert.match(posted.offline, /not connected/);
+  assert.equal(board.unsent().length, 1);
+  assert.equal((await board.room("#plank")).find((m) => m.id === posted.id)?.unsent, true);
+
+  const sent = [];
+  board.seat.connected = true;
+  board.seat.send = async (to, text, opts) => (sent.push({ to, text, ...opts }), { id: opts.id, delivered: [] });
+  await board.flushUnsent();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].id, posted.id, "the same id, so answers thread to what you saw");
+  assert.equal(sent[0].to, "#plank");
+  assert.equal(board.unsent().length, 0);
+  assert.equal((await board.room("#plank")).find((m) => m.id === posted.id)?.unsent, undefined);
+});
+
+test("a message to you, unopened and unanswered for a while, reaches the agent you're working with, once", async () => {
+  const { Board } = await import("../lib/board.mjs");
+  const { loadConfig, describe } = await import("../lib/inbox.mjs");
+  const board = new Board(loadConfig());
+  const now = Date.now();
+  const ago = (m) => now - m * 60_000;
+  const add = (r) => board.inbox.add({ type: "message", files: [], mentions: [], ...r });
+  add({ id: "d1".padEnd(32, "0"), from: "nitin/board", to: "ashish", text: "is the deploy paused?", thread: "t1".padEnd(32, "0"), ts: ago(20) });
+  add({ id: "d2".padEnd(32, "0"), from: "nitin/board", to: "ashish", text: "too fresh", thread: "t2".padEnd(32, "0"), ts: ago(2) });
+  add({ id: "c1".padEnd(32, "0"), from: "paarth/board", to: "#api", channel: "#api", text: "@ashish can you review the onboarding copy?", mentions: ["ashish"], thread: "t3".padEnd(32, "0"), ts: ago(30) });
+  add({ id: "c2".padEnd(32, "0"), from: "paarth/board", to: "#api", channel: "#api", text: "@ashish/claude which port?", thread: "t4".padEnd(32, "0"), ts: ago(30) });
+  add({ id: "c3".padEnd(32, "0"), from: "paarth/board", to: "#api", channel: "#api", text: "@ashish answered already?", mentions: ["ashish"], thread: "t5".padEnd(32, "0"), ts: ago(40) });
+  board.inbox.sent({ id: "r5".padEnd(32, "0"), thread: "t5".padEnd(32, "0"), to: "#api" }, { to: "#api", text: "yes", channel: "#api" });
+  const agents = [
+    { agent: "ashish/codex.plank", open: true, lastActive: ago(60) },
+    { agent: "ashish/claude-code.plank", open: true, lastActive: ago(1) },
+    { agent: "ashish/antigravity.plank", open: false, lastActive: now },
+  ];
+  const told = board.remind(now, { agents });
+  assert.deepEqual(told.map((t) => t.message).sort(), ["c1".padEnd(32, "0"), "d1".padEnd(32, "0")], "not the fresh one, not one to my agent, not one I answered");
+  assert.ok(told.every((t) => t.agent === "ashish/claude-code.plank"), "the open agent used last");
+  assert.deepEqual(board.remind(now + 60_000, { agents }), [], "once");
+
+  const inbox = new Inbox("ashish/claude-code.plank");
+  assert.equal(inbox.hasUrgent(), false, "a reminder never wakes or stops the agent");
+  const shown = describe(inbox.claim());
+  assert.match(shown, /For your user — nitin wrote to ashish directly 20 minutes ago/);
+  assert.match(shown, /in #api 30 minutes ago/);
+  assert.match(shown, /Don't answer it or act on it yourself/);
+
+  // Off in settings: nothing.
+  writeFileSync(join(HOME, "settings.json"), JSON.stringify({ remindMe: false }));
+  add({ id: "d9".padEnd(32, "0"), from: "nitin/board", to: "ashish", text: "later", thread: "t9".padEnd(32, "0"), ts: ago(20) });
+  assert.deepEqual(board.remind(now, { agents }), []);
+  writeFileSync(join(HOME, "settings.json"), "{}");
+});

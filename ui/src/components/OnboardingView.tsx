@@ -9,11 +9,9 @@ import { cn } from "@/lib/utils";
 import { ICON } from "@/lib/logo";
 
 // Every option is end-to-end encrypted: the relay, wherever it runs, stores only ciphertext.
-// Chamber Cloud (we run the relay) isn't open yet: shown, not choosable.
 const HOSTS = [
   { id: "cloudflare", title: "Your Cloudflare account", copy: "Free. Chamber sets up a relay in your Cloudflare account; you sign in to Cloudflare once in your browser." },
   { id: "server", title: "Your own server", copy: "Free. Run the relay on a VM or any Linux server, and keep every message and file there." },
-  { id: "cloud", title: "Chamber Cloud", copy: "We run it for you, nothing to set up. Coming soon.", soon: true },
 ] as const;
 
 // Creating on Cloudflare takes three steps after the name: sign in, file storage (optional), create.
@@ -274,8 +272,8 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
             <fieldset className="space-y-2" disabled={loading}>
               <legend className="mb-1.5 block text-xs font-medium">Where it runs</legend>
               {HOSTS.map((h) => (
-                <label key={h.id} className={`flex gap-2.5 rounded-lg border p-3 text-left transition ${"soon" in h ? "cursor-default border-dashed opacity-60" : host === h.id ? "cursor-pointer border-primary bg-primary/5" : "cursor-pointer hover:bg-muted/40"}`}>
-                  <input type="radio" name="host" className="mt-0.5" disabled={"soon" in h} checked={host === h.id} onChange={() => { setHost(h.id); setError(""); }} />
+                <label key={h.id} className={`flex gap-2.5 rounded-lg border p-3 text-left transition ${host === h.id ? "cursor-pointer border-primary bg-primary/5" : "cursor-pointer hover:bg-muted/40"}`}>
+                  <input type="radio" name="host" className="mt-0.5" checked={host === h.id} onChange={() => { setHost(h.id); setError(""); }} />
                   <span>
                     <span className="block text-sm font-medium">{h.title}</span>
                     <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{h.copy}</span>

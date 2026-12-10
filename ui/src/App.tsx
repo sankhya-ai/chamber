@@ -1,4 +1,5 @@
 import { LayoutGrid, List, Plus, Users } from "lucide-react";
+import { onChange } from "./lib/live";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AgentInspectorDialog } from "@/components/AgentInspectorDialog";
@@ -15,6 +16,7 @@ import { ChamberView } from "@/components/ChamberView";
 import { CreateChamberDialog } from "@/components/CreateChamberDialog";
 import { DirectView } from "@/components/DirectView";
 import { ActivityView } from "@/components/ActivityView";
+import { RelayBanner } from "@/components/RelayBanner";
 import { AgentsView } from "@/components/AgentsView";
 import { ChatView } from "@/components/ChatView";
 import { NewChatDialog } from "@/components/NewChatDialog";
@@ -181,7 +183,8 @@ export function App() {
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 3500);
+    // Pushed on every change; connection state isn't a file, so it's also checked every 10s.
+    const stop = onChange(["messages", "activity", "desks", "settings"], refresh, { slowMs: 10_000, fastMs: 3500 });
     const onHash = () => setRoute(parse(location.hash));
     const onVisibility = () => {
       if (!document.hidden) refresh();
@@ -191,7 +194,7 @@ export function App() {
     addEventListener("focus", onVisibility);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      clearInterval(timer);
+      stop();
       removeEventListener("hashchange", onHash);
       removeEventListener("popstate", onHash);
       removeEventListener("focus", onVisibility);
@@ -284,7 +287,9 @@ export function App() {
           />
         )}
 
-        <main className="panel flex min-w-0 flex-1 overflow-clip rounded-[1.75rem]">
+        <main className="panel flex min-w-0 flex-1 flex-col overflow-clip rounded-[1.75rem]">
+          <RelayBanner data={data} />
+          <div className="flex min-h-0 min-w-0 flex-1">
           {route.view.kind === "activity" || route.view.kind === "home" || route.view.kind === "work" || route.view.kind === "inbox" ? (
             <ActivityView data={data} pendingGates={pendingGatesCount} onView={openView} onGates={() => setGatesOpen(true)} onNewChat={() => setNewChat(true)} />
           ) : route.view.kind === "tool" ? (
@@ -419,6 +424,7 @@ export function App() {
               onChanged={refresh}
             />
           ) : null}
+          </div>
         </main>
       </div>
       </div>
