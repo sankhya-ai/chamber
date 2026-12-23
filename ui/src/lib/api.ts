@@ -153,6 +153,8 @@ export interface FeedItem {
   thread: string | null;
   channel: string | null;
   text: string;
+  answer?: string; // what the run came back with
+  resumed?: boolean; // it went on with its own task once this answer came
   title?: string;
   reason: string;
   local?: boolean;
@@ -219,6 +221,19 @@ export interface AgentActivity {
   run: { id: string; message: string; from: string; channel: string | null; started: number; step: string } | null;
 }
 
+/** A message with no answer yet, and where it stands (lib/local.mjs pending). */
+export interface Pending {
+  id: string;
+  thread: string;
+  agent: string;
+  from: string;
+  channel: string | null;
+  project: string | null;
+  since: number;
+  phase: "sent" | "connecting" | "waiting" | "late" | "thinking";
+  step: string;
+}
+
 export const api = {
   rooms: () => request<{ rooms: Room[] }>("/api/board/rooms"),
   room: (name: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/rooms/${encodeURIComponent(name.replace(/^#/, ""))}${seen ? "?seen=1" : ""}`),
@@ -232,7 +247,7 @@ export const api = {
   repo: (path: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/repo?path=${encodeURIComponent(path)}${seen ? "&seen=1" : ""}`),
   sayRepo: (path: string, text: string, files: AttachedFile[] = [], to: string[] = []) => post<{ handed: { agent: string; how: string; note?: string }[]; others: string[] }>("/api/board/repo", { path, text, files, to }),
   direct: (other: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/direct?with=${encodeURIComponent(other)}${seen ? "&seen=1" : ""}`),
-  sayDirect: (to: string, text: string, files: AttachedFile[] = [], fresh = false) => post<{ id: string; thread: string; note?: string; held?: boolean }>("/api/board/direct", { to, text, files, fresh }),
+  sayDirect: (to: string, text: string, files: AttachedFile[] = [], fresh = false) => post<{ id: string; thread: string; how?: string; note?: string; held?: boolean }>("/api/board/direct", { to, text, files, fresh }),
   agentKinds: () => request<{ kinds: { kind: string; label: string; installed: boolean }[] }>("/api/board/agents/kinds"),
   newAgent: (kind: string, path: string, opts: { room?: string; label?: string; team?: boolean } = {}) => post<{ agent: string; installed: boolean }>("/api/board/agents/new", { kind, path, ...opts }),
   setTool: (tool: string, meta: { team?: boolean; ask?: boolean }) => post<{ tool: { team?: boolean; ask?: boolean } }>("/api/board/tools", { tool, ...meta }),
@@ -243,7 +258,7 @@ export const api = {
   soloOnboarding: (as?: string, project?: string) => post<{ ok: boolean; owner: string; solo: boolean }>("/api/board/onboarding/solo", { as, project }),
   feed: () => request<{ items: FeedItem[]; week: string; friday: boolean }>("/api/board/feed"),
   settleDraft: (id: string, op: "send" | "discard", text?: string) => post<{ ok: boolean; sent: boolean }>(`/api/board/drafts/${id}`, { op, text }),
-  activity: () => request<{ mine: AgentActivity[]; online: string[] }>("/api/board/activity"),
+  activity: () => request<{ mine: AgentActivity[]; pending?: Pending[]; online: string[] }>("/api/board/activity"),
   board: () => request<BoardData>("/api/board"),
   session: () => request<{ token: string; me: string }>("/api/board/session"),
   talk: (id: string) => request<Talk>(`/api/board/talks/${encodeURIComponent(id)}?seen=1`), // opening a talk marks it read
@@ -275,6 +290,8 @@ export const api = {
   contracts: () => request<{ contracts: Contract[] }>("/api/board/contracts"),
   dreams: () => request<{ dreams: Dream[]; running: { started: number; log: { kind: string; text: string; ts: number }[] } | null }>("/api/board/memory/dreams"),
   dream: () => post<{ started: boolean }>("/api/board/memory/dream"),
+  service: () => request<{ supported: boolean; on: boolean; url: string }>("/api/board/service"),
+  setService: (on: boolean) => post<{ supported: boolean; on: boolean; url: string }>("/api/board/service", { on }),
   settings: () => request<{ hasKey: boolean; dreamModel: string; lastDream: number; remindMe: boolean; shareAnswers: boolean }>("/api/board/settings"),
   saveSettings: (changes: { openrouterKey?: string; dreamModel?: string; remindMe?: boolean; shareAnswers?: boolean }) => post<{ hasKey: boolean; dreamModel: string; lastDream: number; remindMe: boolean; shareAnswers: boolean }>("/api/board/settings", changes),
   members: () => request<{ personal: boolean; members: { owner: string; online: boolean; since: number }[]; removed?: { owner: string; at: number }[] }>("/api/board/members"),

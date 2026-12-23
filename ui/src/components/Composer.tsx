@@ -342,12 +342,13 @@ export function Composer({
     try {
       if (add && channel) for (const name of outsiders) await channel.add(name);
       const files = attachments.map(({ name, data, size }) => ({ name, data, size }));
-      await onSend(body || (files[0] ? `Attached: ${files.map((f) => f.name).join(", ")}` : ""), files);
-      setText("");
+      setText(""); // it's in the conversation at once; back here only if it couldn't be sent
       setCaret(0);
+      await onSend(body || (files[0] ? `Attached: ${files.map((f) => f.name).join(", ")}` : ""), files);
       for (const a of attachments) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
       setAttachments([]);
     } catch (e) {
+      setText((typed) => typed || body);
       setError(String((e as Error).message));
     } finally {
       setBusy(false);

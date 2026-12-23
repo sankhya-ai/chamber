@@ -29,7 +29,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { TalkList } from "@/components/TalkList";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { api, type AgentActivity, type Room } from "@/lib/api";
+import { api, type AgentActivity, type Pending, type Room } from "@/lib/api";
 import { addressFor, inView, people, titleOf, type BoardData, type View } from "@/lib/board";
 import { format, parse, type Route } from "@/lib/route";
 import { cn } from "@/lib/utils";
@@ -75,6 +75,7 @@ export function App() {
   const [data, setData] = useState<BoardData | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [activity, setActivity] = useState<AgentActivity[]>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
   const [activityReady, setActivityReady] = useState(false);
   const [newChat, setNewChat] = useState(false);
   const [found, setFound] = useState<Found[]>([]);
@@ -113,7 +114,7 @@ export function App() {
   const refresh = useCallback(() => {
     const same = <T,>(next: T) => (prev: T) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
     api.rooms().then((r) => setRooms(same(r.rooms)), () => undefined);
-    api.activity().then((r) => (setLabels(r.mine), setActivity(same(r.mine)), setActivityReady(true)), () => undefined);
+    api.activity().then((r) => (setLabels(r.mine), setActivity(same(r.mine)), setPending(same(r.pending ?? [])), setActivityReady(true)), () => undefined);
     api.board().then(
       (d) => {
         setData((prev) => (JSON.stringify(prev) === JSON.stringify(d) ? prev : d));
@@ -184,7 +185,7 @@ export function App() {
   useEffect(() => {
     refresh();
     // Pushed on every change; connection state isn't a file, so it's also checked every 10s.
-    const stop = onChange(["messages", "activity", "desks", "settings"], refresh, { slowMs: 10_000, fastMs: 3500 });
+    const stop = onChange(["messages", "activity", "progress", "desks", "settings"], refresh, { slowMs: 10_000, fastMs: 3500 });
     const onHash = () => setRoute(parse(location.hash));
     const onVisibility = () => {
       if (!document.hidden) refresh();
@@ -300,6 +301,7 @@ export function App() {
               repos={data?.repos ?? []}
               data={data}
               activity={activity}
+              pending={pending}
               onChanged={refresh}
               onFilter={(path) => go({ view: { kind: "repo", path }, talk: null })}
               onNewRepo={() => void newRepo()}
@@ -307,13 +309,14 @@ export function App() {
           ) : route.view.kind === "agents" ? (
             <AgentsView data={data} activity={activity} onAgent={(agent) => openView(agent.startsWith(`${me}/`) ? { kind: "tool", tool: agent.split("/")[1].split(".")[0] } : { kind: "agent", agent })} onNewAgent={() => setNewAgent({ open: true })} onRules={() => setAgentsOpen(true)} />
           ) : route.view.kind === "chat" ? (
-            <ChatView key={route.view.id} id={route.view.id} data={data} activity={activity} onChanged={refresh} onOpenAgent={(agent) => openView({ kind: "agent", agent })} />
+            <ChatView key={route.view.id} id={route.view.id} data={data} pending={pending} onChanged={refresh} onOpenAgent={(agent) => openView({ kind: "agent", agent })} />
           ) : route.view.kind === "room" ? (
             <ChamberView
               key={route.view.name}
               room={rooms.find((r) => route.view.kind === "room" && r.name === route.view.name) ?? { name: route.view.name, repo: "", path: "", purpose: "", agents: [], people: [me], joined: true, count: 0, unread: false, last: null, by: "", created: 0 }}
               data={data}
               activity={activity}
+              pending={pending}
               onChanged={refresh}
               onOpenAgent={(agent) => openView({ kind: "agent", agent })}
               onNewAgent={() => route.view.kind === "room" && setNewAgent({ open: true, room: route.view.name })}
@@ -325,6 +328,7 @@ export function App() {
               onAgent={(agent) => openView({ kind: "agent", agent })}
               data={data}
               activity={activity}
+              pending={pending}
               onChanged={refresh}
             />
           ) : (

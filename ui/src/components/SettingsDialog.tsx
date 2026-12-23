@@ -197,6 +197,21 @@ export function SettingsDialog({
   useEffect(() => {
     if (open) api.settings().then((s) => (setRemindMe(s.remindMe), setShareAnswers(s.shareAnswers)), () => (setRemindMe(true), setShareAnswers(true)));
   }, [open]);
+  // The board always running at an address of its own (Mac): lib/service.mjs.
+  const [service, setService] = useState<{ supported: boolean; on: boolean; url: string } | null>(null);
+  const [serviceNote, setServiceNote] = useState("");
+  useEffect(() => {
+    if (open) api.service().then(setService, () => undefined);
+  }, [open]);
+  const switchService = async (on: boolean) => {
+    setServiceNote(on ? "Turning it on…" : "");
+    try {
+      setService(await api.setService(on));
+      setServiceNote("");
+    } catch (err: any) {
+      setServiceNote(err?.message || "Couldn't change it.");
+    }
+  };
   const [defaultHarness, setDefaultHarness] = useState<"claude" | "antigravity" | "codex">("claude");
   const [approvalGateEnabled, setApprovalGateEnabled] = useState(true);
   // File storage (R2): whether the relay has it, and the admin's flow for turning it on.
@@ -916,6 +931,27 @@ export function SettingsDialog({
                     <div className="text-xs text-muted-foreground">Your agents and your teammates' agents, in one place.</div>
                   </div>
                 </div>
+
+                {service?.supported ? (
+                  <SettingsOptionGroup title="In your browser">
+                    <SettingsOptionRow
+                      label="Keep Chamber running"
+                      description={
+                        serviceNote || (
+                          <>
+                            Always at{" "}
+                            <a href={service.url} target="_blank" rel="noreferrer" className="font-mono text-foreground underline underline-offset-2">
+                              {service.url.replace("http://", "")}
+                            </a>
+                            , from when you log in. Only this Mac can open it.
+                          </>
+                        )
+                      }
+                    >
+                      <ToggleSwitch checked={service.on} onChange={(on) => void switchService(on)} disabled={serviceNote === "Turning it on…"} />
+                    </SettingsOptionRow>
+                  </SettingsOptionGroup>
+                ) : null}
 
                 <SettingsOptionGroup title="Chamber">
                   <SettingsOptionRow label="Version" description={tauri ? "The Mac app checks for updates by itself shortly after it opens, then every few hours." : "Running from the Chamber repository."}>

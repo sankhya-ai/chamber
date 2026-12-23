@@ -996,7 +996,12 @@ test("harnesses: Codex, Antigravity and DeepSeek Harness get the tools and hooks
   writeFileSync(join(project, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers: { github: { command: "gh-mcp" } } }));
   writeFileSync(join(dshHome, "cordis.patch.yml"), "- id: mine\n  name: x\n");
   await run(["join", String(Invite.create(relay)), "--as", "ashish"], { home });
-  const env = { CHAMBER_HARNESSES: "codex,antigravity,dsh", DSH_HOME: dshHome };
+  const gemini = tmp("gemini");
+  mkdirSync(join(gemini, "config"));
+  const global = join(gemini, "config", "mcp_config.json");
+  // The app reads MCP servers only from here; this entry is another copy of Chamber's, for another project.
+  writeFileSync(global, JSON.stringify({ mcpServers: { linear: { command: "linear-mcp" }, chamber: { command: "node", args: ["/old/chamber.mjs", "mcp", "--agent", "antigravity.other"] } } }));
+  const env = { CHAMBER_HARNESSES: "codex,antigravity,dsh", DSH_HOME: dshHome, CHAMBER_GEMINI_HOME: gemini };
   const set = await run(["setup", project, "--no-register"], { home, env });
   assert.equal(set.code, 0, set.stderr);
   assert.match(set.stdout, /Codex\s+as ashish\/codex\.root-line|Codex\s+as ashish\/codex\./);
@@ -1008,6 +1013,9 @@ test("harnesses: Codex, Antigravity and DeepSeek Harness get the tools and hooks
   const ag = JSON.parse(readFileSync(join(project, ".agents", "mcp_config.json"), "utf8"));
   assert.ok(ag.mcpServers.github && ag.mcpServers.chamber, "Antigravity keeps its servers and gets chamber");
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(project, ".agents", "hooks.json"), "utf8")).chamber), ["SessionStart", "PreInvocation", "Stop"]);
+  const app = JSON.parse(readFileSync(global, "utf8")).mcpServers;
+  assert.ok(app.linear, "the app's other servers stay");
+  assert.equal(app.chamber.args[0], BIN, "the app runs this copy of Chamber");
   const patch = readFileSync(join(dshHome, "cordis.patch.yml"), "utf8");
   assert.match(patch, /- id: mine/);
   assert.match(patch, /id: chamber-mcp[\s\S]*dsh-hooks-claude-code/);
@@ -1028,6 +1036,7 @@ test("harnesses: Codex, Antigravity and DeepSeek Harness get the tools and hooks
   await run(["remove", project, "--no-register"], { home, env });
   assert.equal(readFileSync(join(project, ".codex", "config.toml"), "utf8"), 'model = "o4"\n');
   assert.equal(JSON.parse(readFileSync(join(project, ".agents", "mcp_config.json"), "utf8")).mcpServers.chamber, undefined);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(global, "utf8")).mcpServers), ["linear"], "the app's server goes with its last project");
 });
 
 test("any MCP agent: Cursor, Gemini CLI and VS Code get chamber from one table, keep their servers, and come back out", async () => {

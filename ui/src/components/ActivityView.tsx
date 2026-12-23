@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, Loader2, MessageCircle, Shield, ShieldOff } from "lucide-react";
+import { CheckCircle2, CircleAlert, CornerDownRight, Loader2, MessageCircle, Shield, ShieldOff } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
@@ -110,7 +110,13 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
                   <span className="min-w-0 flex-1">
                     <span className="block text-body text-text-standard">{sentence(item, me)}</span>
                     {item.text ? <span className="mt-0.5 block truncate text-caption text-text-metadata">“{item.text}”</span> : null}
-                    {item.kind === "refused" && item.reason ? <span className="mt-0.5 block text-caption text-text-metadata">{item.reason}</span> : null}
+                    {item.answer && item.kind === "done" ? (
+                      <span className="mt-1 flex items-start gap-1.5 text-body text-text-subtle">
+                        <CornerDownRight className="mt-1 size-3.5 shrink-0 text-text-metadata" />
+                        <span className="line-clamp-2 min-w-0">{item.answer}</span>
+                      </span>
+                    ) : null}
+                    {(item.kind === "refused" || item.kind === "failed") && item.reason ? <span className="mt-0.5 block text-caption text-text-metadata">{item.reason}</span> : null}
                   </span>
                   <span className="shrink-0 pt-0.5 text-caption text-text-metadata">{ago(item.at)}</span>
                 </button>
@@ -159,8 +165,10 @@ function sentence(item: FeedItem, me: string) {
   const B = ({ children }: { children: React.ReactNode }) => <span className="font-medium">{children}</span>;
   switch (item.kind) {
     case "running":
+      if (item.resumed) return <><B>{agent}</B> is carrying on, now that {asker} answered{where}</>;
       return <><B>{agent}</B> is working{by}{where}</>;
     case "done":
+      if (item.resumed) return <><B>{agent}</B> carried on after {asker} answered{where}</>;
       return <><B>{agent}</B> answered{by}{where}</>;
     case "failed":
       return <><B>{agent}</B> couldn't finish{by}{where}</>;

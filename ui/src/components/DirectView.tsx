@@ -5,17 +5,19 @@ import { AgentHeader } from "@/components/AgentHeader";
 import { Avatar } from "@/components/Avatar";
 import { Group, group, Loading, nameOf } from "@/components/ChamberView";
 import { Composer } from "@/components/Composer";
-import { api, type AgentActivity, type RoomMessage } from "@/lib/api";
+import { draftMessage, PendingRows, useSending } from "@/components/PendingRows";
+import { api, type AgentActivity, type Pending, type RoomMessage } from "@/lib/api";
 import { type BoardData } from "@/lib/board";
 import { cap, isAgent } from "@/lib/look";
 
 /** A direct conversation with one agent or one person: one chat, nothing to file or sort. */
-export function DirectView({ other, data, activity, onChanged, onAgent }: { other: string; data: BoardData | null; activity: AgentActivity[]; onChanged: () => void; onAgent?: (agent: string) => void }) {
+export function DirectView({ other, data, activity, pending, onChanged, onAgent }: { other: string; data: BoardData | null; activity: AgentActivity[]; pending: Pending[]; onChanged: () => void; onAgent?: (agent: string) => void }) {
   const me = data?.me ?? "";
   const agent = isAgent(other);
   const [messages, setMessages] = useState<RoomMessage[] | null>(null);
   const [note, setNote] = useState("");
-  // The note under the box ("Claude is open: it sees this now…") is about the message you just sent:
+  const { begin, rows } = useSending(pending.filter((p) => p.agent === other && !p.channel && (p.from === `${me}/board` || p.from === `@${me}`)));
+  // The note under the box ("They'll get it when they're back.") is about the message you just sent:
   // it goes once they answer, or when you open another chat.
   const sentAt = useRef(0);
   useEffect(() => setNote(""), [other]);
@@ -44,10 +46,9 @@ export function DirectView({ other, data, activity, onChanged, onAgent }: { othe
   }, [other]);
   useEffect(() => {
     if (stick.current) end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, rows.length]);
 
   const groups = useMemo(() => group(messages ?? []), [messages]);
-  const live = activity.find((a) => a.agent === other);
   const title = agent ? nameOf(other, me) : cap(other.replace(/^@/, ""));
 
   return (
@@ -84,12 +85,7 @@ export function DirectView({ other, data, activity, onChanged, onAgent }: { othe
           ) : (
             groups.map((g) => <Group key={g.items[0].id} group={g} me={me} all={messages} onOpenAgent={() => undefined} quotes={false} />)
           )}
-          {live?.run ? (
-            <div className="mt-4 flex items-center gap-3 px-2">
-              <Avatar name={other} size={32} presence="running" />
-              <p className="shimmer text-body">{live.run.step || "Starting…"}</p>
-            </div>
-          ) : null}
+          <PendingRows rows={rows} me={me} />
           <div ref={end} className="h-12 shrink-0" />
         </div>
       </div>
@@ -101,13 +97,23 @@ export function DirectView({ other, data, activity, onChanged, onAgent }: { othe
           people={[]}
           onSend={async (text, files) => {
             stick.current = true;
-            const sent = await api.sayDirect(other, text, files ?? [], fresh);
+            const sentOff = begin(agent ? [other] : []);
+            setMessages((all) => [...(all ?? []), draftMessage(text, `${me}/board`, other, files)]);
+            let sent;
+            try {
+              sent = await api.sayDirect(other, text, files ?? [], fresh);
+            } catch (e) {
+              sentOff(true);
+              setMessages((all) => (all ?? []).filter((m) => !m.id.startsWith("sending:")));
+              throw e;
+            }
             setFresh(false);
-            setNote(sent.note || (sent.held ? "They'll get it when they're back." : ""));
+            setNote(sent.held ? "They'll get it when they're back." : sent.how === "refused" ? sent.note || "" : "");
             const now = (await api.direct(other, true)).messages;
             sentAt.current = now.length;
             setMessages(now);
             onChanged();
+            sentOff(sent.how === "refused" || sent.held);
           }}
         />
       </div>

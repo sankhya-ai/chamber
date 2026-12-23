@@ -148,7 +148,12 @@ test("the week in one line, counted here", async () => {
 
 test("the week reaches an agent once a week: on a Friday, or after 7 days", async () => {
   const stats = await import("../lib/stats.mjs");
-  const friday = new Date(2026, 11, 11, 10).getTime(); // a Friday, local time
+  // The first Friday whose Thursday is still ahead (local time): the tests above counted things today.
+  const day = new Date();
+  day.setHours(10, 0, 0, 0);
+  do day.setDate(day.getDate() + 1);
+  while (day.getDay() !== 5 || day.getTime() - 86400_000 <= Date.now());
+  const friday = day.getTime();
   const thursday = friday - 86400_000;
   assert.equal(stats.isFriday(friday), true);
   assert.match(stats.weekDue(thursday), /^This week: /, "never shown: due");

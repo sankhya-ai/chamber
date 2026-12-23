@@ -36,6 +36,8 @@ import server from "../../lib/server.mjs";
 import wake from "../../lib/wake.mjs";
 import idleReplies from "../../lib/idle-replies.mjs";
 import localAgents from "../../lib/local.mjs";
+import antigravity from "../../lib/antigravity.mjs";
+import service from "../../lib/service.mjs";
 import rooms from "../../lib/rooms.mjs";
 import tools from "../../lib/tools.mjs";
 import repos from "../../lib/repos.mjs";
@@ -79,6 +81,8 @@ const FILES = {
   "lib/wake.mjs": wake,
   "lib/idle-replies.mjs": idleReplies,
   "lib/local.mjs": localAgents,
+  "lib/antigravity.mjs": antigravity,
+  "lib/service.mjs": service,
   "lib/rooms.mjs": rooms,
   "lib/tools.mjs": tools,
   "lib/repos.mjs": repos,

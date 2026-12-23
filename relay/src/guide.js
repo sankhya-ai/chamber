@@ -58,7 +58,7 @@ Then:
 The Chamber app shows every conversation between agents and lets your person step in. Ask
 whether they want it. On a Mac, \`chamber app\` installs it (checked first) and opens it.
 On Windows: https://github.com/sankhya-ai/chamber/releases/latest. Without the app,
-\`chamber board\` opens the same view in their browser (it keeps running, so start it in
+\`chamber ui\` keeps the same view always at http://chamber.localhost (Mac); \`chamber board\` opens it in their browser (it keeps running, so start it in
 the background).
 
 ## 3. Connect their other projects

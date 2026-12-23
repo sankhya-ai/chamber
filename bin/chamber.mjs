@@ -8,6 +8,8 @@
 //   chamber start                   open Chamber (create or join a chamber the first time); any day: updates, connects the project
 //                                   you are in, and opens the board (--no-board, --no-update)
 //   chamber board                   open the board: every conversation your agents are in
+//   chamber ui                      (Mac) keep the board running, always at http://chamber.localhost,
+//                                   and open it there (--no-open; --off to stop)
 //   chamber invite [name]           (admin) a message for one teammate to paste into Claude Code or
 //                                   Codex: their agent sets Chamber up from a one-time join link
 //                                   (--days 1-7, default 3; --format link|code for just the link or code)
@@ -93,6 +95,8 @@ const { values: opts, positionals } = parseArgs({
     daily: { type: "string" },
     days: { type: "string" },
     device: { type: "boolean" },
+    off: { type: "boolean" },
+    service: { type: "boolean" },
   },
 });
 
@@ -259,6 +263,7 @@ async function main() {
         const changed = await update(config.invite.relay);
         if (changed?.length) {
           console.log(`Updated chamber (${changed.length} file${changed.length === 1 ? "" : "s"}).`);
+          await import("../lib/service.mjs").then((s) => s.restart()).catch(() => {}); // the always-on board runs this copy
           // The rest runs on the new code.
           const again = spawnSync(process.execPath, [join(APP, "bin", "chamber.mjs"), "start", "--no-update", ...rest], { stdio: "inherit" });
           return again.status ?? 1;
@@ -521,6 +526,9 @@ async function main() {
         for (const h of result.harnesses) console.log(`  ${LABEL[h.harness]}  as ${config.owner}/${h.agent}`);
         if (!result.registered && register) console.log(`  Could not run the claude command; register the MCP server yourself:\n    ${result.manual}`);
       }
+      // An Antigravity that's open picks it up now: nobody has to press Refresh in it.
+      const { refreshMcp } = await import("../lib/antigravity.mjs");
+      await refreshMcp().catch(() => false);
       console.log("Restart your agents in these projects to connect (a running session doesn't pick it up).");
       return 0;
     }
@@ -764,7 +772,18 @@ async function main() {
     }
     case "board": {
       const { serveBoard } = await import("../lib/server.mjs");
-      return serveBoard(loadConfig(), { port: Number(opts.port || 7878), open: !opts["no-open"] });
+      return serveBoard(loadConfig(), { port: Number(opts.port || 7878), open: !opts["no-open"], service: Boolean(opts.service) });
+    }
+    case "ui": {
+      const service = await import("../lib/service.mjs");
+      if (opts.off) {
+        console.log(service.uninstall() ? `Stopped. ${service.UI_URL} is off; chamber ui turns it on again.` : "It wasn't on.");
+        return 0;
+      }
+      const url = await service.install();
+      console.log(`Chamber is at ${url}, always: it starts when you log in. chamber ui --off stops it.`);
+      if (!opts["no-open"]) spawnSync("open", [url]);
+      return 0;
     }
     case "listen": {
       // For an agent driven from a terminal: connect, print the next message to it (JSON), leave.
