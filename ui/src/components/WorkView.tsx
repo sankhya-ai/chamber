@@ -6,7 +6,8 @@ import { Avatar } from "@/components/Avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Group, group, Loading, nameOf } from "@/components/ChamberView";
 import { Composer } from "@/components/Composer";
-import { api, type AgentActivity, type RoomMessage } from "@/lib/api";
+import { draftMessage, PendingRows, useSending } from "@/components/PendingRows";
+import { api, type AgentActivity, type Pending, type RoomMessage } from "@/lib/api";
 import { type BoardData, type Repo } from "@/lib/board";
 import { isAgent, kindOf, toolName } from "@/lib/look";
 
@@ -19,7 +20,7 @@ const handle = (tool: string) => (tool === "claude-code" ? "claude" : tool);
  * per repo. Ask any of your agents with @ (@codex, @antigravity…) and it works in the repo picked
  * below the conversation; with no @, your main agent there answers. Teammates are in channels.
  */
-export function WorkView({ path, repos, data, activity, onChanged, onFilter, onNewRepo }: { path: string; repos: Repo[]; data: BoardData | null; activity: AgentActivity[]; onChanged: () => void; onFilter: (path: string) => void; onNewRepo: () => void }) {
+export function WorkView({ path, repos, data, activity, pending, onChanged, onFilter, onNewRepo }: { path: string; repos: Repo[]; data: BoardData | null; activity: AgentActivity[]; pending: Pending[]; onChanged: () => void; onFilter: (path: string) => void; onNewRepo: () => void }) {
   // The repo a new message is for: the one filtered to, else the one worked in last.
   // The agent a message with no @ goes to: the one you picked, else your main agent there.
   const [picked, setPicked] = useState<string | null>(() => localStorage.getItem("chamber:work-agent"));
@@ -31,6 +32,7 @@ export function WorkView({ path, repos, data, activity, onChanged, onFilter, onN
   const [messages, setMessages] = useState<RoomMessage[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [seed, setSeed] = useState({ text: "", n: 0 });
+  const { begin, rows } = useSending(pending.filter((p) => !p.channel && p.project && (!path || p.project === path)));
   const end = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   // Notes about what you just sent ("Codex is on it…") go once someone answers.
@@ -57,11 +59,10 @@ export function WorkView({ path, repos, data, activity, onChanged, onFilter, onN
   }, [path]);
   useEffect(() => {
     if (stick.current) end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, rows.length]);
 
   const here = activity.filter((a) => repo.agents.includes(a.agent));
   const main = here.find((a) => kindOf(a.agent) === "claude-code") ?? [...here].sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0];
-  const working = activity.filter((a) => (a.run || a.state === "running") && (!path || a.project === path));
   // Every tool you have can be asked here: one not yet in this folder is added when you @ it.
   const tools = [...new Set(activity.map((a) => kindOf(a.agent)))];
   const addresses = tools.map((t) => `${me}/${handle(t)}`);
@@ -121,15 +122,7 @@ export function WorkView({ path, repos, data, activity, onChanged, onFilter, onN
           ) : (
             groups.map((g) => <Group key={g.items[0].id} group={g} me={me} all={messages} onOpenAgent={(a) => isAgent(a) && ask(kindOf(a))} quotes={false} to={to} />)
           )}
-          {working.map((a) => (
-            <div key={a.agent} className="mt-4 flex items-center gap-3 px-2">
-              <Avatar name={a.agent} size={32} presence="running" />
-              <div className="min-w-0">
-                <span className="text-label font-medium">{nameOf(a.agent, me)}</span>
-                <p className="shimmer truncate text-body">{a.run?.step || "Working…"}</p>
-              </div>
-            </div>
-          ))}
+          <PendingRows rows={rows} me={me} />
           <div ref={end} className="h-12 shrink-0" />
         </div>
       </div>
@@ -231,14 +224,29 @@ export function WorkView({ path, repos, data, activity, onChanged, onFilter, onN
           }}
           onSend={async (text, files) => {
             stick.current = true;
-            const sent = await api.sayRepo(target, text, files ?? [], picked && tools.includes(picked) ? [picked] : []);
-            const said = sent.handed.map((h) => (h.how === "refused" ? `${nameOf(h.agent, me)}: ${h.note}` : h.note || `${nameOf(h.agent, me)} has it`));
+            // Who it goes to, as the board will decide it: the agents @mentioned, the one picked, else your main one.
+            const named = [...new Set([...text.matchAll(/(?:^|\s)@(?:[\w-]+\/)?([a-z][\w-]*)/gi)].map((m) => (m[1].toLowerCase() === "claude" ? "claude-code" : m[1].toLowerCase())).filter((t) => tools.includes(t)))];
+            const kinds = named.length ? named : picked && tools.includes(picked) ? [picked] : main ? [kindOf(main.agent)] : [];
+            const agents = kinds.map((t) => here.find((a) => kindOf(a.agent) === t)?.agent ?? `${me}/${t}`);
+            const sentOff = begin(agents);
+            setMessages((all) => [...(all ?? []), { ...draftMessage(text, `${me}/board`, agents[0] ?? "", files), toAll: agents, repo: target } as RoomMessage]);
+            let sent;
+            try {
+              sent = await api.sayRepo(target, text, files ?? [], picked && tools.includes(picked) ? [picked] : []);
+            } catch (e) {
+              sentOff(true);
+              setMessages((all) => (all ?? []).filter((m) => !m.id.startsWith("sending:")));
+              throw e;
+            }
+            // What's happening with it shows in the conversation; only what won't happen needs a note.
+            const said = sent.handed.filter((h) => h.how === "refused").map((h) => `${nameOf(h.agent, me)}: ${h.note}`);
             if (sent.others.length) said.push("Only your agents are here: ask teammates in a channel");
             setNotes(said);
             const now = (await api.repo(path, true)).messages;
             sentAt.current = now.length;
             setMessages(now);
             onChanged();
+            sentOff(sent.handed.every((h) => h.how === "refused"));
           }}
         />
       </div>

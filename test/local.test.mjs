@@ -139,35 +139,11 @@ test("a run that replies itself isn't reported twice", async () => {
   assert.equal(new Inbox(from).all().filter((r) => r.reply_to === sent.id).length, 1);
 });
 
-test("an open Claude Code is left to its hooks; an open Antigravity gets it in its conversation", async () => {
+test("an open Claude Code is left to its hooks", () => {
   const closeClaude = open("ashish/claude-code.plank");
   const toClaude = deliver({ from: "ashish/codex.plank", to: "ashish/claude-code.plank", text: "Review my diff." });
   assert.equal(dispatch(toClaude.record).how, "hooks");
   closeClaude();
-
-  const agent = "ashish/antigravity.plank";
-  const closeAgy = open(agent);
-  local.rememberAntigravity(agent, { ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:50123", ANTIGRAVITY_CSRF_TOKEN: "t0k", ANTIGRAVITY_CONVERSATION_ID: "conv-1" });
-  process.env.CHAMBER_AGENTAPI_BIN = process.execPath;
-  const from = "ashish/claude-code.plank";
-  const sent = deliver({ from, to: agent, text: "Write the onboarding copy." });
-  const how = dispatch(sent.record);
-  assert.match(how.note, /open and idle/);
-  const { spawnImpl, calls } = fakeSpawn((args) => {
-    deliver({ from: agent, to: from, text: "Wrote it in docs/onboarding.md.", replyTo: sent.id });
-    new Inbox(agent).sent({ id: "x".repeat(32), thread: sent.thread }, { to: from, text: "Wrote it.", replyTo: sent.id });
-    return '{"response":{}}';
-  });
-  const { queued } = local.__test;
-  for (const item of queued(agent)) local.__test.enqueue(agent, { ...item, notBefore: 0 });
-  await supervise(agent, { spawnImpl, pollMs: 20 });
-  assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].args.slice(0, 3), ["send-message", "--as-user", "conv-1"]);
-  assert.equal(calls[0].options.env.ANTIGRAVITY_LS_ADDRESS, "127.0.0.1:50123");
-  assert.equal(calls[0].options.env.ANTIGRAVITY_CSRF_TOKEN, "t0k");
-  assert.match(calls[0].args[3], /Write the onboarding copy/);
-  assert.equal(new Inbox(from).all().filter((r) => r.reply_to === sent.id).length, 1, "its own reply, nothing more");
-  closeAgy();
 });
 
 test("a Codex that's mid-task is left to its hooks; one that takes the message itself isn't run", async () => {
@@ -195,6 +171,7 @@ test("an agent with no CLI here says so to the asker instead of leaving it hangi
   const report = new Inbox(from).all().find((r) => r.reply_to === sent.id);
   assert.match(report.text, /cursor-agent/);
   assert.match(report.text, /Open .* in Cursor/);
+  assert.ok(new Inbox("ashish/cursor.plank").unseen().some((r) => r.id === sent.id), "and it's still unread, for when it's opened");
 });
 
 test("chains of agents asking agents stop", () => {
@@ -310,4 +287,61 @@ test("a run that ended in its CLI's error didn't answer: the asker hears why, no
   assert.match(runFailure('{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}'), /isn't signed in on that machine/);
   assert.match(runFailure('{"type":"turn.failed","error":{"message":"stream disconnected"}}'), /ended in an error \(stream disconnected\)/);
   assert.equal(runFailure('{"type":"result","subtype":"success","result":"8080"}'), "");
+});
+
+test("a message is never silent: where it stands, from sent to answered", () => {
+  const agent = "ashish/claude-code.standing";
+  const dir = join(HOME, "agents", "ashish__claude-code.standing");
+  const project = mkdtempSync(join(tmpdir(), "chamber-standing-"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "project.json"), JSON.stringify({ path: project }));
+  const does = (t, ts) => writeFileSync(join(dir, "activity.jsonl"), JSON.stringify({ t, ts }) + "\n");
+  const now = Date.now();
+  const at = (runs = [], when = now) => local.pending("ashish", runs, { now: when }).filter((p) => p.agent === agent).map((p) => [p.phase, p.step]);
+  const { record } = local.deliver({ from: "ashish/board", to: agent, text: "which port?" });
+  const inbox = new Inbox(agent);
+
+  // Closed: queued, then started, then at work, step by step.
+  local.__test.enqueue(agent, { id: record.id, from: record.from, notBefore: now, queued: now, depth: 1 });
+  assert.deepEqual(at(), [["connecting", ""]]);
+  local.__test.dequeue(agent, record.id);
+  const run = { id: "ab".repeat(8), at: now, agent, message: record.id };
+  assert.deepEqual(at([run]), [], "a run whose supervisor died isn't shown as working for ever");
+  local.__test.lock(agent);
+  const log = join(HOME, "wakes", `${run.id}.jsonl`);
+  mkdirSync(join(HOME, "wakes"), { recursive: true });
+  const says = (...events) => writeFileSync(log, events.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const hook = { type: "system", subtype: "hook_started" };
+  const init = { type: "system", subtype: "init" };
+  const read = { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: join(project, "src/a.ts") } }] } };
+  says(hook);
+  assert.deepEqual(at([run]), [["connecting", ""]]);
+  says(hook, init);
+  assert.deepEqual(at([run]), [["thinking", ""]]);
+  says(hook, init, read);
+  assert.deepEqual(at([run]), [["thinking", "Reading src/a.ts"]]);
+  says(hook, init, read, { type: "user", message: { content: [{ type: "tool_result", content: "…" }] } });
+  assert.deepEqual(at([run]), [["thinking", ""]]);
+  says({ type: "phase", phase: "connecting", text: "Opening Antigravity" });
+  assert.deepEqual(at([run]), [["connecting", "Opening Antigravity"]]);
+  local.__test.unlock(agent);
+
+  // Open: its own session takes it up, and Chamber has no run to look at.
+  const here = local.announce(agent, { kind: "claude-code", cwd: project });
+  try {
+    does("stop", now - 60_000);
+    assert.deepEqual(at(), [["connecting", ""]], "idle: being woken");
+    assert.deepEqual(at([], now + 5 * 60_000), [["late", ""]], "and it says so when that didn't work");
+    does("tick", now);
+    assert.deepEqual(at(), [["waiting", ""]], "mid-task: at its next step");
+    inbox.claim(record.id);
+    assert.deepEqual(at(), [["thinking", ""]]);
+    does("stop", now + 60_000);
+    assert.deepEqual(at(), [], "its turn ended without a reply: nobody is thinking any more");
+    does("tick", now);
+    inbox.sent({ id: "cd".repeat(16), thread: record.id, to: "ashish/board" }, { to: "ashish/board", text: "4173", replyTo: record.id });
+    assert.deepEqual(at(), [], "answered");
+  } finally {
+    here.leave();
+  }
 });

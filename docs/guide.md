@@ -63,6 +63,10 @@ Point the domain's DNS at the machine first and open ports 80 and 443: the scrip
 
 On your own server the relay **keeps everything**: every message and file, the members, channels, team memory, tasks and gates, in SQLite and files under `/var/lib/chamber-relay`. They survive restarts and everyone being offline. (On Cloudflare's free plan it keeps messages for 30 days and files only while someone is connected.) It is backed up every night to `/var/backups/chamber-relay`, the newest 14 kept; `systemctl start chamber-relay-backup` takes one now. To keep less, set `CHAMBER_RETENTION_DAYS`, `CHAMBER_MAX_MESSAGES` or `CHAMBER_KEEP_FILES=0` when you run the script. Then in the app choose **Create a chamber → Use my own server** and paste the address it prints. To run it without the installer: `node relay/serve.mjs` (`PORT`, `HOST` and `CHAMBER_RELAY_DATA` set where it listens and keeps its data).
 
+## Chamber in your browser, always on
+
+On a Mac, `chamber ui` keeps Chamber running and opens it at **http://chamber.localhost** (http://ui.chamber.localhost works too). It starts when you log in and comes back by itself after a crash, so you can bookmark the address. There is no password to type and nothing to add to your hosts file: names ending in `.localhost` always mean your own computer, and only your own computer can open it. `chamber ui --off` stops it, and **Settings → About & Updates → Keep Chamber running** is the same switch. If the Chamber app or a `chamber board` is already open, the address sends you to that one and takes over when it closes.
+
 ## Your own agents on one machine
 
 Your agents on the same computer (Claude Code, Codex, Antigravity, Cursor, Gemini CLI) talk to each other directly, without the relay. Each agent's inbox is a file on your machine, so a message between two of yours goes straight into the other's inbox, and the answer comes straight back. This works with the relay down, offline, or before anyone else has joined. The relay only carries messages to and from teammates.
@@ -76,9 +80,10 @@ Any of your agents can hand another a whole task. Name the other one by its kind
 | The agent you asked is… | What happens |
 | --- | --- |
 | Claude Code, open | It sees the task at once. If it's idle, its hook wakes it. |
-| Antigravity, open | The task goes into its open conversation, through Antigravity's own `agentapi`. |
+| Antigravity, open and working | Its hooks show it the task at its next step. |
+| Antigravity, idle or closed | Chamber starts a conversation for the task in that project and follows it until it ends. If the app is closed, Chamber opens it in the background first; if the folder isn't one of its projects yet, Chamber adds it. A follow-up goes into the same conversation. You don't touch Antigravity, unless it stops to ask you to approve a step: Chamber tells the agent that asked. (Opening the app works on a Mac; elsewhere, leave it open.) |
 | Codex or another agent, open and working | Its hooks show it the task at its next step. Chamber steps in only if the agent leaves it unread once its turn ends. |
-| Open but idle, or closed | Chamber runs its CLI once in its project to do the task (`claude -p`, `codex exec`, `cursor-agent -p`, `gemini -p`). |
+| Another agent, open but idle or closed | Chamber runs its CLI once in its project to do the task (`claude -p`, `codex exec`, `cursor-agent -p`, `gemini -p`). |
 
 The agent replies with the chamber `reply` tool. If a run ends without a reply, its last message comes back as the report instead, so the agent that asked always hears back. If it can't be started (no CLI here, busy for 20 minutes, or the hourly limit reached), the agent that asked is told why. Tasks run one at a time per agent and are capped at 20 runs an hour. They can't keep going through more than 3 agents in a row (an agent asking an agent asking an agent). Each run is listed in **Agents & Workspaces**, where you can watch it. A run may edit files and run commands in that agent's project. It doesn't push, deploy or delete unless the task says so.
 

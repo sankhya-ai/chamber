@@ -15,6 +15,8 @@ test("which changes the app cares about", () => {
   assert.equal(kindOf("agents/ashish__board/sent.jsonl"), "messages");
   assert.equal(kindOf("progress.json"), "progress");
   assert.equal(kindOf("wakes/abc.jsonl"), "activity");
+  assert.equal(kindOf("local/queue/ashish__codex/abc.json"), "activity", "a message waiting for its agent to start");
+  assert.equal(kindOf("agents/ashish__codex/activity.jsonl"), "activity", "an open session taking a step");
   assert.equal(kindOf("progress.json.tmp"), null, "a write in progress");
   assert.equal(kindOf("hub/hub.log"), null);
   assert.equal(kindOf("answers.json"), null);

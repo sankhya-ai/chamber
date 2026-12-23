@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Composer } from "@/components/Composer";
+import { draftMessage, PendingRows } from "@/components/PendingRows";
 import { Markdown } from "@/components/Markdown";
-import { api, type AgentActivity, type Room, type RoomMessage } from "@/lib/api";
+import { api, type AgentActivity, type Pending, type Room, type RoomMessage } from "@/lib/api";
 import { agoPhrase, type BoardData } from "@/lib/board";
 import { agentLabel, cap, isAgent, kindOf, repoLink, shortRepo, toolName } from "@/lib/look";
 import { cn } from "@/lib/utils";
@@ -17,7 +18,6 @@ export function nameOf(address: string, me: string): string {
   return owner === me ? agentLabel(address) : `${cap(owner)}'s ${agentLabel(address)}`;
 }
 
-const STEP_IDLE = "Starting…";
 
 /**
  * A chamber: one continuous conversation of people and agents.
@@ -27,6 +27,7 @@ export function ChamberView({
   room,
   data,
   activity,
+  pending,
   onChanged,
   onOpenAgent,
   onNewAgent,
@@ -34,11 +35,13 @@ export function ChamberView({
   room: Room;
   data: BoardData | null;
   activity: AgentActivity[];
+  pending: Pending[];
   onChanged: () => void;
   onOpenAgent: (agent: string) => void;
   onNewAgent: () => void;
 }) {
   const me = data?.me ?? "";
+  const rows = pending.filter((p) => p.channel === room.name);
   const [messages, setMessages] = useState<RoomMessage[] | null>(null);
   const [info, setInfo] = useState(() => localStorage.getItem("chamber:info") !== "0");
   const [seed, setSeed] = useState({ text: "", n: 0 });
@@ -68,10 +71,9 @@ export function ChamberView({
 
   useEffect(() => {
     if (stick.current) end.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, rows.length, theirs.length]);
 
   const mine = activity.filter((a) => room.agents.includes(a.agent));
-  const working = activity.filter((a) => a.run && (a.run.channel === room.name || (room.agents.includes(a.agent) && !a.run.channel && a.state === "running")));
   const everyone = useMemo(() => [...new Set([...room.people.filter((p) => p !== me), ...room.agents])], [room, me]);
   // @ashish/claude reaches your Claude for this channel's repo: one name per tool, no folders.
   const addresses = useMemo(() => {
@@ -209,15 +211,7 @@ export function ChamberView({
                     </div>
                   </div>
                 ))}
-                {working.map((a) => (
-                  <div key={a.agent} className="mt-4 flex items-center gap-3 rounded-2xl px-2 py-1.5">
-                    <Avatar name={a.agent} size={32} presence="running" />
-                    <div className="min-w-0">
-                      <span className="text-label font-medium">{nameOf(a.agent, me)}</span>
-                      <p className="shimmer truncate text-body">{a.run?.step || STEP_IDLE}</p>
-                    </div>
-                  </div>
-                ))}
+                <PendingRows rows={rows} me={me} />
               </>
             )}
             <div ref={end} className="h-12 shrink-0" />
@@ -274,7 +268,11 @@ export function ChamberView({
             }}
             onSend={async (text, files) => {
               stick.current = true;
-              const sent = await api.postRoom(room.name, text, files ?? []);
+              setMessages((all) => [...(all ?? []), draftMessage(text, `${me}/board`, room.name, files)]);
+              const sent = await api.postRoom(room.name, text, files ?? []).catch((e) => {
+                setMessages((all) => (all ?? []).filter((m) => !m.id.startsWith("sending:")));
+                throw e;
+              });
               const said = sent.handed.map((h) =>
                 h.how === "refused"
                   ? `${nameOf(h.agent, me)} can't be asked by you`

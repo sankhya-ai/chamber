@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onChange } from "../lib/live";
 
-import { Avatar, AvatarStack } from "@/components/Avatar";
+import { AvatarStack } from "@/components/Avatar";
 import { Group, group, Loading, nameOf } from "@/components/ChamberView";
 import { Composer } from "@/components/Composer";
+import { draftMessage, PendingRows, useSending } from "@/components/PendingRows";
 import { chatTitle } from "@/components/Sidebar";
-import { api, type AgentActivity, type RoomMessage } from "@/lib/api";
+import { api, type Pending, type RoomMessage } from "@/lib/api";
 import { defaultRecipient, type BoardData, type Talk } from "@/lib/board";
 import { isAgent } from "@/lib/look";
-import { cn } from "@/lib/utils";
 
 /** A solo chat: you and your agents, one conversation (a talk), its session kept across messages. */
-export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: string; data: BoardData | null; activity: AgentActivity[]; onChanged: () => void; onOpenAgent: (agent: string) => void }) {
+export function ChatView({ id, data, pending, onChanged, onOpenAgent }: { id: string; data: BoardData | null; pending: Pending[]; onChanged: () => void; onOpenAgent: (agent: string) => void }) {
   const me = data?.me ?? "";
   const [talk, setTalk] = useState<Talk | null>(null);
   const [missing, setMissing] = useState(false);
   const [note, setNote] = useState("");
+  const [draft, setDraft] = useState<RoomMessage | null>(null);
+  const { begin, rows } = useSending(pending.filter((p) => p.thread === id));
   const sentAt = useRef(0);
   const end = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -38,11 +40,11 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
   }, [id]);
   useEffect(() => {
     if (stick.current) end.current?.scrollIntoView({ block: "end" });
-  }, [talk]);
+  }, [talk, draft, rows.length]);
 
   const messages: RoomMessage[] = useMemo(
-    () => (talk?.messages ?? []).map((m) => ({ ...m, by: m.from, dir: "in" as const, thread: id, reply_to: null, answers: Boolean(m.reply_to), title: talk?.title })),
-    [talk, id],
+    () => [...(talk?.messages ?? []).map((m) => ({ ...m, by: m.from, dir: "in" as const, thread: id, reply_to: null, answers: Boolean(m.reply_to), title: talk?.title })), ...(draft ? [draft] : [])],
+    [talk, id, draft],
   );
   const groups = useMemo(() => group(messages), [messages]);
   useEffect(() => {
@@ -52,7 +54,6 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
   const agents = (talk?.people ?? []).filter((p) => isAgent(p));
   const to = talk ? defaultRecipient(talk, me) : "";
   const target = isAgent(to) ? to : agents.find((a) => a.startsWith(`${me}/`)) ?? to;
-  const working = activity.filter((a) => a.run && agents.includes(a.agent));
 
   if (missing) return <div className="flex flex-1 items-center justify-center text-body text-text-metadata">This chat isn't here any more.</div>;
 
@@ -64,7 +65,7 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
           <h1 className="truncate font-sans text-label font-medium">{talk ? chatTitle(talk) : "Chat"}</h1>
           <p className="truncate text-caption text-text-metadata">
             {agents.map((a) => nameOf(a, me)).join(", ")}
-            {working.length ? " · working" : ""}
+            {rows.some((p) => p.phase === "thinking") ? " · working" : ""}
           </p>
         </div>
       </header>
@@ -77,12 +78,7 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
       >
         <div className="mx-auto flex max-w-[52rem] flex-col px-6 pt-6 pb-2">
           {talk === null ? <Loading /> : groups.map((g) => <Group key={g.items[0].id} group={g} me={me} all={messages} onOpenAgent={onOpenAgent} quotes={false} />)}
-          {working.map((a) => (
-            <div key={a.agent} className="mt-4 flex items-center gap-3">
-              <Avatar name={a.agent} size={32} presence="running" />
-              <p className={cn("shimmer rounded-[1.25rem] bg-[var(--bubble)] px-4 py-2.5 text-body")}>{a.run?.step || "Starting…"}</p>
-            </div>
-          ))}
+          <PendingRows rows={rows} me={me} />
           <div ref={end} className="h-12 shrink-0" />
         </div>
       </div>
@@ -94,12 +90,22 @@ export function ChatView({ id, data, activity, onChanged, onOpenAgent }: { id: s
           disabled={!talk}
           onSend={async (text, files) => {
             stick.current = true;
-            const sent = await api.say(id, target, text, files ?? []);
-            setNote((sent as { note?: string }).note || "");
-            const now = await api.talk(id);
-            sentAt.current = now.messages.length;
-            setTalk(now);
-            onChanged();
+            const sentOff = begin(isAgent(target) ? [target] : []);
+            setDraft(draftMessage(text, `${me}/board`, target, files));
+            try {
+              const sent = (await api.say(id, target, text, files ?? [])) as { how?: string; note?: string };
+              setNote(sent.how === "refused" ? sent.note || "" : "");
+              const now = await api.talk(id);
+              sentAt.current = now.messages.length;
+              setTalk(now);
+              onChanged();
+              sentOff(sent.how === "refused");
+            } catch (e) {
+              sentOff(true);
+              throw e;
+            } finally {
+              setDraft(null);
+            }
           }}
         />
       </div>
