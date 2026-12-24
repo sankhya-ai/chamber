@@ -1,12 +1,14 @@
-import { CheckCircle2, CircleAlert, CornerDownRight, Loader2, MessageCircle, Shield, ShieldOff } from "lucide-react";
+import { CheckCircle2, CircleAlert, CornerDownRight, Loader2, MessageCircle, Plus, Shield, ShieldOff } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
-import { nameOf } from "@/components/ChamberView";
+import { Loading, nameOf } from "@/components/ChamberView";
+import { NeedsCard, RequestRow, useRequests } from "@/components/Requests";
 import { api, type FeedItem } from "@/lib/api";
 import { ago, type BoardData, type View } from "@/lib/board";
 import { agentLabel, cap } from "@/lib/look";
 import { onChange } from "@/lib/live";
+import { sections } from "@/lib/requests";
 import { cn } from "@/lib/utils";
 
 const greeting = () => {
@@ -14,9 +16,13 @@ const greeting = () => {
   return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
 
-/** Everything that happened, newest first: what needs you, and what your agents did and were asked. */
+/** Home: what needs you, what's in progress, what shipped; and under it, what your agents did. */
 export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }: { data: BoardData | null; pendingGates: number; onView: (view: View) => void; onGates: () => void; onNewChat: () => void }) {
   const me = data?.me ?? "";
+  const requests = useRequests()!;
+  const { needs, going, shipped } = sections(requests.list ?? []);
+  const [allShipped, setAllShipped] = useState(false);
+  const [allFeed, setAllFeed] = useState(false);
   const [items, setItems] = useState<FeedItem[] | null>(null);
   const [week, setWeek] = useState("");
   const [friday, setFriday] = useState(false);
@@ -51,7 +57,8 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
     setItems((all) => (all ?? []).filter((i) => i.id !== item.id));
   };
   const days: [string, FeedItem[]][] = [];
-  for (const item of (items ?? []).filter((i) => i.kind !== "draft")) {
+  const traffic = (items ?? []).filter((i) => i.kind !== "draft");
+  for (const item of allFeed ? traffic : traffic.slice(0, 6)) {
     const day = dayOf(item.at);
     const last = days.at(-1);
     if (last && last[0] === day) last[1].push(item);
@@ -61,24 +68,39 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
   return (
     <div className="scroll-thin flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl px-8 pt-10 pb-16">
-        <h1 className="text-[2.5rem] leading-none font-extrabold tracking-[-0.03em]">
-          {greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-[2.5rem] leading-none font-extrabold tracking-[-0.03em]">
+            {greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
+          </h1>
+          <button onClick={() => requests.ask()} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-affordance-prominent pr-5 pl-4 text-label font-medium text-on-prominent">
+            <Plus className="size-4" /> New request
+          </button>
+        </div>
         {friday && week ? (
           <div className="sticker mt-6 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-[var(--accent-ink)]">
             <p className="text-label font-semibold">Your week with Chamber</p>
             <p className="mt-1 text-body">{week.replace(/^This week: /, "")}</p>
           </div>
         ) : (
-          <p className="mt-3 text-body text-text-subtle">{week || "What your agents did, and what needs you."}</p>
+          <p className="mt-3 text-body text-text-subtle">{week || "What needs you, what's in progress, and what shipped."}</p>
         )}
 
+        {requests.problem ? <p className="mt-4 text-caption text-text-metadata">{requests.problem}</p> : null}
+
+        <Heading count={needs.length + drafts.length + (pendingGates ? 1 : 0)}>Needs you</Heading>
+        {!requests.list && !requests.problem ? <Loading /> : null}
+        {requests.list && items && !needs.length && !drafts.length && !pendingGates ? <p className="text-body text-text-metadata">Nothing is waiting on you.</p> : null}
+        <div className="flex flex-col gap-3">
+          {needs.map((r) => (
+            <NeedsCard key={r.id} r={r} />
+          ))}
+        </div>
         {drafts.map((d) => (
           <DraftCard key={d.id} item={d} me={me} onSettle={settle} />
         ))}
 
         {pendingGates ? (
-          <button onClick={onGates} className="sticker mt-8 flex w-full items-center gap-3 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-left text-[var(--accent-ink)]">
+          <button onClick={onGates} className="sticker mt-3 flex w-full items-center gap-3 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-left text-[var(--accent-ink)]">
             <Shield className="size-5" />
             <span className="flex-1 text-label font-medium">
               {pendingGates} {pendingGates === 1 ? "action is" : "actions are"} waiting for your approval
@@ -87,7 +109,30 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
           </button>
         ) : null}
 
-        {items && !items.length ? (
+        {requests.list ? (
+          <>
+            <Heading count={going.length}>In progress</Heading>
+            {going.length ? (
+              going.map((r) => <RequestRow key={r.id} r={r} />)
+            ) : (
+              <p className="text-body text-text-metadata">
+                {requests.list.length ? "Nothing in progress." : "Ask a teammate or one of your agents for something, and follow it here until it's done. Any message in a channel can become a request too."}
+              </p>
+            )}
+            {shipped.length ? (
+              <>
+                <Heading count={shipped.length}>Shipped</Heading>
+                {(allShipped ? shipped : shipped.slice(0, 5)).map((r) => (
+                  <RequestRow key={r.id} r={r} />
+                ))}
+                {shipped.length > 5 && !allShipped ? <More onClick={() => setAllShipped(true)}>Show all {shipped.length}</More> : null}
+              </>
+            ) : null}
+          </>
+        ) : null}
+
+        {traffic.length ? <Heading>What your agents did</Heading> : null}
+        {items && !items.length && requests.list && !requests.list.length ? (
           <div className="mt-10 rounded-3xl border-2 border-dashed border-border-strong p-8 text-center">
             <p className="text-heading">Nothing yet</p>
             <p className="mx-auto mt-1 max-w-sm text-body text-text-subtle">Start a chat with one of your agents. What it does, and what others ask it, shows up here.</p>
@@ -98,9 +143,9 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
         ) : null}
 
         {days.map(([day, list]) => (
-          <section key={day} className="mt-8">
-            <h2 className="mb-2 px-2 font-sans text-caption font-medium text-text-metadata">{day}</h2>
-            <div className="flex flex-col">
+          <section key={day} className="mt-3">
+            <h2 className="mb-2 font-sans text-caption font-medium text-text-metadata">{day}</h2>
+            <div className="-mx-2 flex flex-col">
               {list.map((item) => (
                 <button key={item.id} onClick={() => open(item)} className="group flex items-start gap-3 rounded-2xl px-2 py-2.5 text-left hover:bg-affordance-subtle">
                   <span className="relative mt-0.5">
@@ -109,7 +154,7 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-body text-text-standard">{sentence(item, me)}</span>
-                    {item.text ? <span className="mt-0.5 block truncate text-caption text-text-metadata">“{item.text}”</span> : null}
+                    {item.text ? <span className="mt-0.5 block truncate text-caption text-text-metadata">“{item.text.replace(/^Request r-[0-9a-f]+: /, "")}”</span> : null}
                     {item.answer && item.kind === "done" ? (
                       <span className="mt-1 flex items-start gap-1.5 text-body text-text-subtle">
                         <CornerDownRight className="mt-1 size-3.5 shrink-0 text-text-metadata" />
@@ -124,10 +169,23 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
             </div>
           </section>
         ))}
+        {traffic.length > 6 && !allFeed ? <More onClick={() => setAllFeed(true)}>Show all {traffic.length}</More> : null}
       </div>
     </div>
   );
 }
+
+const Heading = ({ children, count }: { children: React.ReactNode; count?: number }) => (
+  <h2 className="mt-10 mb-3 flex items-baseline gap-2 text-heading">
+    {children}
+    {count ? <span className="font-sans text-label font-normal text-text-metadata">{count}</span> : null}
+  </h2>
+);
+const More = ({ onClick, children }: { onClick: () => void; children: React.ReactNode }) => (
+  <button type="button" onClick={onClick} className="mt-1 -ml-3 h-8 rounded-full px-3 text-label text-text-subtle hover:bg-affordance-hover">
+    {children}
+  </button>
+);
 
 const dayOf = (ts: number) => {
   const d = new Date(ts);
@@ -190,7 +248,7 @@ function DraftCard({ item, me, onSettle }: { item: FeedItem; me: string; onSettl
     onSettle(item, op, op === "send" ? text : undefined).catch((e) => (setProblem(e instanceof Error ? e.message : String(e)), setBusy(false)));
   };
   return (
-    <div className="sticker mt-8 rounded-3xl border bg-surface-raised p-5">
+    <div className="sticker mt-3 rounded-3xl border bg-surface-raised p-5">
       <div className="flex items-center gap-2.5">
         <Avatar name={item.agent || "?"} size={28} />
         <p className="flex-1 text-label">

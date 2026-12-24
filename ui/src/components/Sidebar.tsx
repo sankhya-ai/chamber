@@ -1,11 +1,13 @@
-import { Bell, Briefcase, Search, BookOpen, Hash, Moon, Plus, Settings, Shield, Sun, UserPlus, Users } from "lucide-react";
+import { Briefcase, ChevronRight, Folder, Home, Search, BookOpen, Hash, Moon, Plus, Settings, Shield, Sun, UserPlus, Users } from "lucide-react";
+
+import { useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
 import { ChamberSwitcher } from "@/components/ChamberSwitcher";
 import { PlanNote } from "@/components/PlanNote";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { api, type AgentActivity, type Room } from "@/lib/api";
-import { inView, people, type BoardData, type Card, type View } from "@/lib/board";
+import { api, type AgentActivity, type Room, type WorkFolder } from "@/lib/api";
+import { inView, people, recentOf, type BoardData, type Card, type View } from "@/lib/board";
 import { byTool, cap, isAgent } from "@/lib/look";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +22,12 @@ interface Props {
   data: BoardData | null;
   rooms: Room[];
   activity: AgentActivity[];
+  folders: WorkFolder[] | null;
+  onNewRepo: () => void;
   view: View;
   pendingGatesCount?: number;
+  /** Requests waiting on you. */
+  needs?: number;
   awayActive?: boolean;
   onView: (view: View) => void;
   onSearch: () => void;
@@ -118,8 +124,73 @@ const KIND_NAME: Record<string, string> = { "claude-code": "Claude Code", codex:
 
 const Dot = () => <span className="size-1.5 rounded-full bg-text-standard" />;
 
-/** The sidebar: Activity, My work, Channels, Agents, Direct messages, Memory. */
-export function Sidebar({ onSearch, data, rooms, activity, view, pendingGatesCount = 0, awayActive = false, onView, onNewAgent, found, onAddFound, onIgnoreFound, onInvite, onMembers, onGates, onAway, onChanged, dark, ready, onTheme, onSettings, onNewRoom }: Props) {
+const SHOWN = 5;
+
+/**
+ * My work, opening to the repos you use your agents in. Under each: the conversations open there now,
+ * and, in the repo you're looking at, the recent ones too.
+ */
+function MyWork({ folders, me, view, running, onView, onNewRepo }: { folders: WorkFolder[] | null; me: string; view: View; running: Set<string>; onView: (view: View) => void; onNewRepo: () => void }) {
+  const [open, setOpen] = useState(() => localStorage.getItem("chamber:work-open") !== "0");
+  const [all, setAll] = useState("");
+  const set = (v: boolean) => (localStorage.setItem("chamber:work-open", v ? "1" : "0"), setOpen(v));
+  const root = view.kind === "repo" && !view.path;
+  const works = (f: WorkFolder) => f.conversations.some((c) => c.busy) || f.agents.some((a) => running.has(a));
+  const list = folders ?? [];
+  return (
+    <>
+      <div className="group/w relative">
+        <Row active={root} onClick={() => (root ? set(!open) : (set(true), onView({ kind: "repo", path: "" })))} strong={!open && list.some((f) => f.unread)} end={!open && list.some(works) ? <Working /> : !open && list.some((f) => f.unread) ? <Dot /> : null}>
+          <Briefcase className="size-4" /> My work
+        </Row>
+        <div className="absolute top-1 right-1 flex items-center">
+          <span className="opacity-0 group-hover/w:opacity-100 focus-within:opacity-100">
+            <Add label="Add a folder" onClick={onNewRepo} />
+          </span>
+          <button type="button" aria-expanded={open} aria-label={open ? "Hide your repos" : "Show your repos"} onClick={() => set(!open)} className={cn("inline-flex size-6 items-center justify-center rounded-full text-text-metadata hover:bg-affordance-hover hover:text-text-standard", !open && list.some((f) => f.unread || works(f)) && "opacity-0 group-hover/w:opacity-100 focus-visible:opacity-100")}>
+            <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+          </button>
+        </div>
+      </div>
+      {open
+        ? list.map((f) => {
+            const here = view.kind === "repo" && Boolean(view.path) && f.paths.includes(view.path);
+            const only = here && view.kind === "repo" ? view.only : undefined;
+            const wide = here && all === f.path;
+            const shown = here ? wide ? [...f.conversations] : recentOf(f.conversations, SHOWN) : f.conversations.filter((c) => c.open);
+            // The one you're reading stays listed, however old.
+            const reading = f.conversations.find((c) => `${c.tool}:${c.id}` === only);
+            if (reading && !shown.includes(reading)) shown.push(reading);
+            return (
+              <div key={f.path} className="pl-3">
+                <Row active={here && !only} onClick={() => onView({ kind: "repo", path: f.path })} strong={f.unread} end={works(f) ? <Working /> : f.unread ? <Dot /> : null}>
+                  <Folder className="size-4 shrink-0 opacity-70" /> <span className="truncate">{f.name}</span>
+                </Row>
+                {shown.map((c) => (
+                  <div key={c.id} className="pl-4">
+                    <Row active={only === `${c.tool}:${c.id}`} onClick={() => onView({ kind: "repo", path: f.path, only: `${c.tool}:${c.id}` })}>
+                      <Avatar name={`${me}/${c.tool}`} size={18} presence={c.busy ? "running" : c.open ? "idle" : undefined} />
+                      <span className="truncate text-caption" title={c.title}>{c.title}</span>
+                    </Row>
+                  </div>
+                ))}
+                {here && !wide && f.conversations.length > SHOWN ? (
+                  <button type="button" onClick={() => setAll(f.path)} className="ml-4 px-2.5 py-1 text-left text-caption text-text-metadata hover:text-text-standard">
+                    Show all {f.conversations.length}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })
+        : null}
+    </>
+  );
+}
+
+const Working = () => <span className="size-1.5 animate-pulse rounded-full bg-status-working" title="Working" />;
+
+/** The sidebar: Home, My work, Channels, Agents, Direct messages, Memory. */
+export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, view, pendingGatesCount = 0, needs = 0, awayActive = false, onView, onNewAgent, found, onAddFound, onIgnoreFound, onInvite, onMembers, onGates, onAway, onChanged, dark, ready, onTheme, onSettings, onNewRoom }: Props) {
   const me = data?.me ?? "";
   const solo = data?.solo ?? false;
   const running = new Set(activity.filter((a) => a.state === "running").map((a) => a.agent));
@@ -127,8 +198,6 @@ export function Sidebar({ onSearch, data, rooms, activity, view, pendingGatesCou
   const unread = (v: View) => (data ? inView(data.cards, v, data.projects).filter((c) => c.unread).length : 0);
   const agents = activity;
   const tools = byTool(activity);
-  const repos = data?.repos ?? [];
-  const busy = running.size > 0;
 
   return (
     <aside className="flex h-full w-[260px] shrink-0 flex-col pt-2 pr-2 pb-2.5">
@@ -146,16 +215,14 @@ export function Sidebar({ onSearch, data, rooms, activity, view, pendingGatesCou
       </button>
       <nav className="scroll-thin mt-1 flex-1 overflow-y-auto px-1">
         <Row
-          active={view.kind === "activity" || view.kind === "home"}
+          active={view.kind === "activity" || view.kind === "home" || view.kind === "request"}
           onClick={() => onView({ kind: "activity" })}
-          end={pendingGatesCount ? <span className="rounded-full bg-affordance-prominent px-1.5 text-[11px] font-medium text-on-prominent">{pendingGatesCount}</span> : null}
+          end={pendingGatesCount + needs ? <span title="Waiting on you" className="rounded-full bg-affordance-prominent px-1.5 text-[11px] font-medium text-on-prominent">{pendingGatesCount + needs}</span> : null}
         >
-          <Bell className="size-4" /> Activity
+          <Home className="size-4" /> Home
         </Row>
 
-        <Row active={view.kind === "repo"} onClick={() => onView({ kind: "repo", path: "" })} strong={repos.some((r) => r.unread)} end={busy ? <span className="size-1.5 animate-pulse rounded-full bg-status-working" /> : repos.some((r) => r.unread) ? <Dot /> : null}>
-          <Briefcase className="size-4" /> My work
-        </Row>
+        <MyWork folders={folders} me={me} view={view} running={running} onView={onView} onNewRepo={onNewRepo} />
 
         {/* Channels: with your teammates, like Slack. Any of anyone's agents can be asked there. */}
         {solo ? null : (
