@@ -60,6 +60,7 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
   const [files, setFiles] = useState<FileRow[] | null>(() => cached<FileRow[]>("files"));
   const [open, setOpen] = useState("MEMORY.md");
   const [text, setText] = useState<string | null | undefined>(() => cached<string>("file:MEMORY.md") ?? undefined);
+  const [problem, setProblem] = useState("");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ path: string; line: number; text: string }[] | null>(null);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -67,11 +68,11 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
   useEffect(() => {
     const load = () =>
       api.memory().then(
-        (r) => (keep("files", r.files), setFiles((prev) => (JSON.stringify(prev) === JSON.stringify(r.files) ? prev : r.files))),
-        () => undefined
+        (r) => (setProblem(""), keep("files", r.files), setFiles((prev) => (JSON.stringify(prev) === JSON.stringify(r.files) ? prev : r.files))),
+        (e: Error) => setProblem(e.message)
       );
     void load();
-    const timer = setInterval(load, 5000);
+    const timer = setInterval(() => !document.hidden && void load(), 60_000); // each read costs the relay
     return () => clearInterval(timer);
   }, []);
   const version = files?.find((f) => f.path === open)?.version ?? 0;
@@ -108,7 +109,7 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
           </div>
         ))}
         {top.map((f) => <FileButton key={f.path} file={f} open={open === f.path} onOpen={() => setOpen(f.path)} label={f.path} />)}
-        {files && !files.length ? <p className="px-2 py-4 text-muted-foreground">Empty so far. Agents remember decisions, contracts and owners as they talk.</p> : null}
+        {files && !files.length && !problem ? <p className="px-2 py-4 text-muted-foreground">Empty so far. Agents remember decisions, contracts and owners as they talk.</p> : null}
       </aside>
 
       <div className="scroll-thin min-w-0 flex-1 overflow-y-auto px-8 py-6">
@@ -130,6 +131,10 @@ function Files({ onTalk }: { onTalk: (id: string) => void }) {
             </p>
             <Markdown text={text} onLink={openLink} onSource={onTalk} />
           </>
+        ) : problem ? (
+          <p role="status" className="py-12 text-center text-muted-foreground">
+            {/lets you in|let you in/.test(problem) ? "Your team's memory shows up here once their admin lets you in." : problem}
+          </p>
         ) : (
           <SuggestedMemoriesView onTalk={onTalk} onMemoryCreated={() => {
             api.memory().then((r) => setFiles(r.files));
@@ -189,10 +194,10 @@ function SuggestedMemoriesView({ onTalk, onMemoryCreated }: { onTalk: (id: strin
         <div className="flex items-start gap-3">
           <Sparkles className="mt-0.5 size-5 text-dot shrink-0" />
           <div>
-            <h3 className="font-semibold text-foreground">Suggested Memories (Pending Human Review)</h3>
+            <h3 className="font-semibold text-foreground">Suggestions to review</h3>
             <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-              Chamber extracts proposed decisions, architectural contracts, and conventions from talks.
-              Unlike automated databases, team memory is human-reviewed: accept what belongs in shared repo memory, or dismiss one-offs.
+              Decisions and conventions Chamber noticed in your team's talks.
+              Keep the ones every agent should know, and dismiss the rest.
             </p>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { waitingToJoin } from "@/components/RelayBanner";
 import { Briefcase, ChevronRight, Folder, Home, Search, BookOpen, Hash, Moon, Plus, Settings, Shield, Sun, UserPlus, Users } from "lucide-react";
 
 import { useState } from "react";
@@ -236,7 +237,7 @@ export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, v
                 </Row>
               );
             })}
-            {ready && !joined.length ? (
+            {ready && data?.connected && !joined.length ? (
               <button onClick={onNewRoom} className="px-2.5 py-1 text-left text-caption text-text-metadata hover:text-text-standard">
                 Make a channel with your team →
               </button>
@@ -245,7 +246,7 @@ export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, v
         )}
 
         <Sub title="Agents" onClick={() => onView({ kind: "agents" })} active={view.kind === "agents"} action={<Add label="Add an agent" onClick={onNewAgent} />} />
-        {found.map((f) => (
+        {(agents.length ? found.slice(0, 1) : []).map((f) => (
           <div key={`${f.kind}|${f.project}`} className="mx-1 mb-2 rounded-2xl border bg-surface-raised p-3 shadow-xs">
             <div className="flex items-center gap-2">
               <Avatar name={`${me}/${f.kind}`} size={22} presence="running" />
@@ -254,7 +255,7 @@ export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, v
               </p>
             </div>
             <div className="mt-2 flex gap-1.5">
-              <button onClick={() => onAddFound(f)} className="h-7 flex-1 rounded-full bg-affordance-prominent text-caption font-medium text-on-prominent">
+              <button onClick={() => onAddFound(f)} className="h-7 flex-1 rounded-full border text-caption font-medium hover:bg-affordance-hover">
                 Add it here
               </button>
               <button onClick={() => onIgnoreFound(f)} className="h-7 rounded-full px-3 text-caption text-text-metadata hover:bg-affordance-hover">
@@ -273,17 +274,17 @@ export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, v
             </Row>
           );
         })}
-        {ready && !agents.length ? (
+        {ready && !agents.length && view.kind !== "activity" && view.kind !== "home" ? (
           <button onClick={onNewAgent} className="mx-1 mt-1 rounded-xl border border-dashed border-border-strong px-3 py-2.5 text-left text-caption text-text-subtle hover:bg-affordance-hover">
             Add your first agent: Claude Code, Codex, Antigravity…
           </button>
         ) : null}
 
-        {solo ? (
+        {solo ? !agents.length ? null : (
           <div className="mx-1 mt-5 rounded-2xl border-2 border-dashed border-border-strong p-3.5">
             <p className="text-label font-medium">Bring in your team</p>
             <p className="mt-1 text-caption text-text-subtle">Share a repo and your teammates' agents can ask yours, and yours theirs.</p>
-            <button onClick={() => void api.addChamber().then(onChanged)} className="sticker mt-3 h-8 rounded-full bg-affordance-prominent px-3.5 text-caption font-medium text-on-prominent">
+            <button onClick={() => void api.addChamber().then(onChanged)} className="mt-3 h-8 rounded-full border px-3.5 text-caption font-medium hover:bg-affordance-hover">
               Create or join a team
             </button>
           </div>
@@ -299,7 +300,10 @@ export function Sidebar({ onSearch, data, rooms, activity, folders, onNewRepo, v
                 </Row>
               );
             })}
-            {ready && !people(data).length ? (
+            {ready && !people(data).length && !(data?.admin && data.connected) ? (
+              <p className="px-2.5 py-1 text-caption text-text-metadata">{waitingToJoin(data) ? "Waiting for your admin to let you in" : "Your teammates show up here"}</p>
+            ) : null}
+            {ready && data?.admin && data.connected && !people(data).length ? (
               <button onClick={onInvite} className="px-2.5 py-1 text-left text-caption text-text-metadata hover:text-text-standard">
                 Invite a teammate →
               </button>

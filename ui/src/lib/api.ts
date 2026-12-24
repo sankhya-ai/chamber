@@ -83,7 +83,16 @@ async function getSessionToken(): Promise<string> {
   return "";
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Chamber restarted (an update, a reboot) while this page was open: it has a new token. */
+async function newToken(): Promise<boolean> {
+  const old = cachedSessionToken;
+  const data = await fetch("/api/board/session").then((r) => (r.ok ? r.json() : null), () => null);
+  if (!data?.token || data.token === old) return false;
+  cachedSessionToken = data.token;
+  return true;
+}
+
+async function request<T>(path: string, init: RequestInit = {}, again = false): Promise<T> {
   const token = await getSessionToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -98,6 +107,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       /* not JSON */
     }
+    if (!again && response.status === 403 && /session token/.test(String(detail)) && (await newToken())) return request<T>(path, init, true);
     throw new Error(String(detail));
   }
   return response.json() as Promise<T>;

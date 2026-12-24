@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
 import { Loading, nameOf } from "@/components/ChamberView";
+import { GetStarted } from "@/components/GetStarted";
 import { NeedsCard, RequestRow, useRequests } from "@/components/Requests";
-import { api, type FeedItem } from "@/lib/api";
-import { ago, type BoardData, type View } from "@/lib/board";
+import { api, type AgentActivity, type FeedItem, type WorkFolder } from "@/lib/api";
+import { ago, people, type BoardData, type View } from "@/lib/board";
 import { agentLabel, cap } from "@/lib/look";
 import { onChange } from "@/lib/live";
+import { waitingToJoin } from "@/components/RelayBanner";
 import { sections } from "@/lib/requests";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +19,7 @@ const greeting = () => {
 };
 
 /** Home: what needs you, what's in progress, what shipped; and under it, what your agents did. */
-export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }: { data: BoardData | null; pendingGates: number; onView: (view: View) => void; onGates: () => void; onNewChat: () => void }) {
+export function ActivityView({ data, pendingGates, activity, folders, onView, onGates, onChanged, onInvite }: { data: BoardData | null; pendingGates: number; activity: AgentActivity[] | null; folders: WorkFolder[] | null; onView: (view: View) => void; onGates: () => void; onChanged: () => void; onInvite?: () => void }) {
   const me = data?.me ?? "";
   const requests = useRequests()!;
   const { needs, going, shipped } = sections(requests.list ?? []);
@@ -65,16 +67,26 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
     else days.push([day, [item]]);
   }
 
+  // New here: no agent yet, or nothing asked of one. The steps stand in for a page of empty sections.
+  const [hidden, setHidden] = useState(() => localStorage.getItem("chamber:started") === "1");
+  const loaded = activity !== null && items !== null && (requests.list !== null || Boolean(requests.problem));
+  const went = (items ?? []).filter((i) => i.kind !== "failed" && i.kind !== "refused");
+  const used = Boolean(activity?.length) && Boolean(went.length || requests.list?.length);
+  const failed = went.length ? undefined : (items ?? []).find((i) => i.kind === "failed");
+  const starting = loaded && !hidden && !used && !needs.length && !drafts.length && !pendingGates;
+
   return (
     <div className="scroll-thin flex-1 overflow-y-auto">
       <div className="mx-auto max-w-3xl px-8 pt-10 pb-16">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-[2.5rem] leading-none font-extrabold tracking-[-0.03em]">
-            {greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
+            {starting ? "Welcome" : greeting()}, <span className="text-[var(--accent-strong)]">{cap(me)}</span>
           </h1>
-          <button onClick={() => requests.ask()} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-affordance-prominent pr-5 pl-4 text-label font-medium text-on-prominent">
-            <Plus className="size-4" /> New request
-          </button>
+          {starting ? null : (
+            <button onClick={() => requests.ask()} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-affordance-prominent pr-5 pl-4 text-label font-medium text-on-prominent">
+              <Plus className="size-4" /> New request
+            </button>
+          )}
         </div>
         {friday && week ? (
           <div className="sticker mt-6 rounded-3xl bg-[var(--accent-fill)] px-5 py-4 text-[var(--accent-ink)]">
@@ -82,13 +94,32 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
             <p className="mt-1 text-body">{week.replace(/^This week: /, "")}</p>
           </div>
         ) : (
-          <p className="mt-3 text-body text-text-subtle">{week || "What needs you, what's in progress, and what shipped."}</p>
+          <p className="mt-3 text-body text-text-subtle">{starting ? "Two steps, and your agents work from here." : week || "What needs you, what's in progress, and what shipped."}</p>
         )}
 
-        {requests.problem ? <p className="mt-4 text-caption text-text-metadata">{requests.problem}</p> : null}
+        {starting ? (
+          <GetStarted
+            me={me}
+            folders={folders}
+            agents={activity?.length ?? 0}
+            solo={Boolean(data?.solo)}
+            waiting={waitingToJoin(data)}
+            connected={Boolean(data?.connected)}
+            teammates={people(data).length}
+            failed={failed?.reason}
+            onView={onView}
+            onChanged={onChanged}
+            onTeam={() => void api.addChamber().then(onChanged)}
+            onInvite={onInvite}
+            onHide={() => (localStorage.setItem("chamber:started", "1"), setHidden(true))}
+          />
+        ) : null}
+        {/* While the team can't be reached the banner above says so, once. */}
+        {requests.problem && data?.connected ? <p className="mt-4 text-caption text-text-metadata">{requests.problem}</p> : null}
 
+        {loaded && !starting ? (
+          <>
         <Heading count={needs.length + drafts.length + (pendingGates ? 1 : 0)}>Needs you</Heading>
-        {!requests.list && !requests.problem ? <Loading /> : null}
         {requests.list && items && !needs.length && !drafts.length && !pendingGates ? <p className="text-body text-text-metadata">Nothing is waiting on you.</p> : null}
         <div className="flex flex-col gap-3">
           {needs.map((r) => (
@@ -116,7 +147,7 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
               going.map((r) => <RequestRow key={r.id} r={r} />)
             ) : (
               <p className="text-body text-text-metadata">
-                {requests.list.length ? "Nothing in progress." : "Ask a teammate or one of your agents for something, and follow it here until it's done. Any message in a channel can become a request too."}
+                {requests.list.length ? "Nothing in progress." : data?.solo ? "Ask one of your agents for something with New request, and follow it here until it's done." : "Ask a teammate or one of your agents for something, and follow it here until it's done. Any message in a channel can become a request too."}
               </p>
             )}
             {shipped.length ? (
@@ -132,16 +163,6 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
         ) : null}
 
         {traffic.length ? <Heading>What your agents did</Heading> : null}
-        {items && !items.length && requests.list && !requests.list.length ? (
-          <div className="mt-10 rounded-3xl border-2 border-dashed border-border-strong p-8 text-center">
-            <p className="text-heading">Nothing yet</p>
-            <p className="mx-auto mt-1 max-w-sm text-body text-text-subtle">Start a chat with one of your agents. What it does, and what others ask it, shows up here.</p>
-            <button onClick={onNewChat} className="sticker mt-5 h-10 rounded-full bg-affordance-prominent px-5 text-label font-medium text-on-prominent">
-              New chat
-            </button>
-          </div>
-        ) : null}
-
         {days.map(([day, list]) => (
           <section key={day} className="mt-3">
             <h2 className="mb-2 font-sans text-caption font-medium text-text-metadata">{day}</h2>
@@ -170,6 +191,10 @@ export function ActivityView({ data, pendingGates, onView, onGates, onNewChat }:
           </section>
         ))}
         {traffic.length > 6 && !allFeed ? <More onClick={() => setAllFeed(true)}>Show all {traffic.length}</More> : null}
+          </>
+        ) : loaded ? null : (
+          <Loading />
+        )}
       </div>
     </div>
   );

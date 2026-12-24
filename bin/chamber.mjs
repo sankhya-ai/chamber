@@ -289,6 +289,8 @@ async function main() {
       const { resolveInvite } = await import("../lib/protocol.mjs");
       const joined = await resolveInvite(positionals.join(" "));
       let invite = joined.invite;
+      const { checkInvite } = await import("../lib/client.mjs");
+      await checkInvite(invite);
       const owner = (opts.as || joined.name || defaultOwner()).toLowerCase();
       if (!opts.home) useChamber(homeFor(invite));
       // Joining again with an invite pass never trades away a certificate this machine already has.
@@ -586,6 +588,8 @@ async function main() {
             : null;
           if (asked?.version >= 3 && asked.status !== "rejected") {
             check(false, asked.status === "none" ? "not asked to join yet" : "asked to join: waiting for the admin to let you in", asked.status === "none" ? "open the Chamber app, or restart Claude Code in a connected project: either asks to join" : "ask your admin to open their Chamber app (it lets you in on its own), or to run chamber approve");
+          } else if (!member || member.status >= 500 || member.status === 429) {
+            check(false, await diagnose(config.invite.relay, { invite: config.invite }), "wait for the reset; your membership is fine");
           } else {
             check(Boolean(member?.ok), member?.ok ? "membership accepted" : `membership refused${why ? `: ${why}` : ""}${asked?.status === "rejected" ? " (the admin declined)" : ""}`, "ask your admin for a new invite");
           }
