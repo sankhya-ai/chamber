@@ -108,7 +108,13 @@ export function WorkView({ path, only = "", folders, data, activity, pending, on
   const here = activity.filter((a) => repo.agents.includes(a.agent));
   const main = here.find((a) => kindOf(a.agent) === "claude-code") ?? [...here].sort((a, b) => (b.lastActive ?? 0) - (a.lastActive ?? 0))[0];
   // Every tool you have can be asked here: one not yet in this folder is added when you @ it.
-  const tools = [...new Set(activity.map((a) => kindOf(a.agent)))];
+  // New here, with no agent added: the ones installed on this computer.
+  const [installed, setInstalled] = useState<string[]>([]);
+  const none = !activity.length;
+  useEffect(() => {
+    if (none) api.agentKinds().then((r) => setInstalled(r.kinds.filter((k) => k.installed).map((k) => k.kind)), () => undefined);
+  }, [none]);
+  const tools = none ? installed : [...new Set(activity.map((a) => kindOf(a.agent)))];
   const lastTool = repo.conversations[0]?.tool;
   const defaultTool = only && tools.includes(only.split(":")[0]) ? only.split(":")[0] : picked && tools.includes(picked) ? picked : main ? kindOf(main.agent) : lastTool && tools.includes(lastTool) ? lastTool : tools[0];
   const addresses = tools.map((t) => `${me}/${handle(t)}`);

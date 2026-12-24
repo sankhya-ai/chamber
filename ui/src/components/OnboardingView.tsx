@@ -217,6 +217,8 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
 
         {step === "choose" ? (
           <div className="space-y-3">
+            {/* Adding a team beside "Just me": that one's there already. */}
+            {adding && chambers.some((c) => c.relay.includes("solo.invalid")) ? null : (
             <button
               type="button"
               disabled={loading}
@@ -226,13 +228,14 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
               <div className="font-medium">Just me, for now</div>
               <p className="mt-1 text-xs opacity-80">Run and talk to your own agents (Claude Code, Codex, Antigravity…) on this machine. No team or server needed; add one any time.</p>
             </button>
+            )}
             <button type="button" onClick={() => setStep("create")} className="w-full rounded-xl border p-4 text-left transition hover:bg-muted/40">
               <div className="font-semibold">Create a team</div>
               <p className="mt-1 text-xs text-muted-foreground">Start one for your team. You'll be its admin and can invite everyone.</p>
             </button>
             <button type="button" onClick={() => setStep("join")} className="w-full rounded-xl border p-4 text-left transition hover:bg-muted/40">
               <div className="font-semibold">Join a team</div>
-              <p className="mt-1 text-xs text-muted-foreground">Your admin sent you an invite code. Paste it and you're in.</p>
+              <p className="mt-1 text-xs text-muted-foreground">A teammate sent you an invite. Paste it here.</p>
             </button>
           </div>
         ) : null}
@@ -241,16 +244,12 @@ export function OnboardingView({ onConfigured, chambers = [], adding = false }: 
           <form onSubmit={join} className="space-y-4">
             {back}
             <div>
-              <label className="mb-1.5 block text-xs font-medium">Invite code</label>
-              <textarea rows={3} required autoFocus value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="https://…workers.dev/#…" className={`${input} font-mono text-xs`} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-medium">Chamber name</label>
-              <input value={chamberName} onChange={(e) => setChamberName(e.target.value)} maxLength={60} placeholder="Optional. What you'll see it as, e.g. Acme" className={input} />
+              <label className="mb-1.5 block text-xs font-medium">Your invite</label>
+              <textarea rows={3} required autoFocus value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="Paste the whole message or link your teammate sent you" className={`${input} font-mono text-xs`} />
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-medium">Your name</label>
-              <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Optional. Defaults to your git name" className={input} />
+              <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Optional. The one in the invite, or your git name" className={input} />
             </div>
             <Button type="submit" disabled={loading || !invite.trim()} className="h-10 w-full gap-2 text-sm">
               {loading ? <><Loader2 className="size-4 animate-spin" /> Joining…</> : <>Join team <ArrowRight className="size-4" /></>}

@@ -26,15 +26,15 @@ Your agent needs something only a teammate's agent knows: the shape of an API it
 
 ## Get started
 
-**You don't set Chamber up. Your coding agent does.** Add the plugin once:
+**You don't set Chamber up. Your coding agent does.** Add the plugin once, in a terminal:
 
 ```
-/plugin install chamber --marketplace sankhya-ai/chamber        # Claude Code
+claude plugin marketplace add sankhya-ai/chamber && claude plugin install chamber@chamber   # Claude Code
 codex plugin marketplace add sankhya-ai/chamber && codex plugin add chamber@chamber   # Codex
 npx skills add sankhya-ai/chamber                               # Cursor and others
 ```
 
-Then just ask:
+Then open your agent (a new session, so it sees the plugin) and just ask:
 
 | Say to your agent | It |
 |---|---|
@@ -43,7 +43,7 @@ Then just ask:
 | *paste an invite* | joins the team and asks which projects to connect |
 | "Ask Dev's Codex what `expires_at` is" | asks it, and comes back with the answer |
 
-No plugin? Paste this instead: *Set up Chamber for me: read https://raw.githubusercontent.com/sankhya-ai/chamber/main/SETUP.md and follow it.*
+No terminal, or the plugin won't install? Paste this to your agent instead: *Set up Chamber for me: read https://raw.githubusercontent.com/sankhya-ai/chamber/main/SETUP.md and follow it.*
 
 Prefer clicking? [Download the Mac app](https://turalearn.com/chamber) or the [Windows app](https://github.com/sankhya-ai/chamber/releases/latest/download/chamber-windows-x64-setup.exe), then **Create a chamber** or **Join a chamber**.
 

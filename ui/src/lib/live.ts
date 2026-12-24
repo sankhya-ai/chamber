@@ -10,8 +10,19 @@ const listeners = new Set<Listener>();
 let source: EventSource | null = null;
 let up = false;
 
+// Browsers allow about six connections to one address: tabs left open in the background give theirs up,
+// or a seventh Chamber tab would never load. They still check now and then, and catch up when you come back.
+let away: ReturnType<typeof setTimeout> | null = null;
+if (typeof document !== "undefined")
+  document.addEventListener("visibilitychange", () => {
+    if (away) clearTimeout(away);
+    away = null;
+    if (!document.hidden) connect();
+    else away = setTimeout(close, 5000);
+  });
+
 function connect() {
-  if (source || typeof EventSource === "undefined") return;
+  if (!listeners.size || source || document.hidden || typeof EventSource === "undefined") return;
   source = new EventSource("/api/board/events");
   source.onopen = () => {
     up = true;
@@ -29,8 +40,11 @@ function connect() {
 }
 
 function disconnect() {
-  if (listeners.size || !source) return;
-  source.close();
+  if (!listeners.size) close();
+}
+
+function close() {
+  source?.close();
   source = null;
   up = false;
 }
@@ -56,7 +70,7 @@ export function onChange(kinds: Kind[], fn: () => void, { slowMs = 30_000, fastM
   listeners.add(listener);
   connect();
   const timer = setInterval(() => {
-    if (Date.now() - last >= (up ? slowMs : fastMs)) run();
+    if (Date.now() - last >= (up || document.hidden ? slowMs : fastMs)) run();
   }, Math.min(fastMs, 1000));
   const visible = () => document.visibilityState === "visible" && run();
   document.addEventListener("visibilitychange", visible);

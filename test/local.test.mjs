@@ -285,6 +285,8 @@ test("a run that ended in its CLI's error didn't answer: the asker hears why, no
   const { runFailure } = await import("../lib/local.mjs");
   assert.match(runFailure('{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1765400000"}'), /^it couldn't answer: its plan's usage limit/);
   assert.match(runFailure('{"type":"result","is_error":true,"result":"Invalid API key · Please run /login"}'), /isn't signed in on that machine/);
+  // Your own agent: you're at this computer, so it says how to sign in here.
+  assert.match(runFailure('{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}', "claude-code"), /isn't signed in on this computer.*run claude.*\/login/);
   assert.match(runFailure('{"type":"turn.failed","error":{"message":"stream disconnected"}}'), /ended in an error \(stream disconnected\)/);
   assert.equal(runFailure('{"type":"result","subtype":"success","result":"8080"}'), "");
 });

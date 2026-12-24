@@ -20,7 +20,6 @@ import { AskDialog, RequestsProvider, RequestView, type Seed } from "@/component
 import { RelayBanner } from "@/components/RelayBanner";
 import { AgentsView } from "@/components/AgentsView";
 import { ChatView } from "@/components/ChatView";
-import { NewChatDialog } from "@/components/NewChatDialog";
 import { type Found } from "@/components/Sidebar";
 import { WorkHome, WorkView } from "@/components/WorkView";
 import { ToolView } from "@/components/ToolView";
@@ -74,8 +73,38 @@ const EMPTY: Record<View["kind"], string> = {
   room: "Nothing said here yet.",
 };
 
+/** Onboarding until there's a chamber here, then the app: nothing in it loads (or fails) before that. */
 export function App() {
   const [data, setData] = useState<BoardData | null>(null);
+  const [down, setDown] = useState(false);
+  const look = useCallback(() => api.board().then((d) => (setData(d), setDown(false)), () => setDown(true)), []);
+  const configured = Boolean(data?.configured);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", stored("chamber:theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") === "dark");
+  }, []);
+  useEffect(() => {
+    if (configured) return; // the app keeps itself up to date
+    void look();
+    // An agent may make or join a chamber from the terminal while this page is open.
+    const timer = setInterval(() => !document.hidden && void look(), 3000);
+    return () => clearInterval(timer);
+  }, [configured, look]);
+  if (!data) return down ? <NotRunning /> : null;
+  if (!data.configured) return <OnboardingView onConfigured={() => void look()} chambers={data.chambers} adding={data.adding} />;
+  return <Shell key={data.chamber?.id ?? "chamber"} first={data} onLeft={setData} />;
+}
+
+function NotRunning() {
+  return (
+    <div role="alert" className="flex h-screen flex-col items-center justify-center gap-2 px-6 text-center">
+      <p className="text-heading">Chamber isn't running on this computer</p>
+      <p className="max-w-sm text-body text-text-subtle">Open the Chamber app again, or run <code className="font-mono">chamber start</code> in a terminal. This page carries on by itself once it's back.</p>
+    </div>
+  );
+}
+
+function Shell({ first, onLeft }: { first: BoardData; onLeft: (data: BoardData) => void }) {
+  const [data, setData] = useState<BoardData | null>(first);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [activity, setActivity] = useState<AgentActivity[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
@@ -107,6 +136,11 @@ export function App() {
     void loadRequests();
     return onChange(["requests", "activity", "messages"], () => void loadRequests(), { slowMs: 20_000 });
   }, [loadRequests]);
+  // Let in, or back online: what couldn't be read a moment ago can be now.
+  const online = Boolean(data?.connected);
+  useEffect(() => {
+    if (online) void loadRequests();
+  }, [online, loadRequests]);
   const needs = (requests ?? []).filter((r) => r.group === "needs");
   // A request that starts waiting on you: say so once, if you're looking elsewhere.
   const toldAbout = useRef<Set<string> | null>(null);
@@ -120,7 +154,6 @@ export function App() {
     const r = fresh && requests.find((x) => fresh.startsWith(`${x.id}:`));
     if (r) new Notification("Chamber: this needs you", { body: r.title });
   }, [requests]);
-  const [newChat, setNewChat] = useState(false);
   const [found, setFound] = useState<Found[]>([]);
   useEffect(() => {
     const look = () => api.foundAgents().then((r) => setFound((prev) => (JSON.stringify(prev) === JSON.stringify(r.found) ? prev : r.found)), () => undefined);
@@ -130,6 +163,7 @@ export function App() {
   }, []);
   const [newAgent, setNewAgent] = useState<{ open: boolean; room?: string; prefill?: { kind: string; path: string } }>({ open: false });
   const [error, setError] = useState("");
+  const [stopped, setStopped] = useState<number | null>(null); // since when nothing on this computer answers
   const [route, setRouteRaw] = useState<Route>(() => parse(location.hash));
   const setRoute = (next: Route) => setRouteRaw(next.view.kind === "channel" ? { ...next, view: { kind: "room", name: next.view.name } } : next);
   const [layout, setLayout] = useState<"list" | "board">(() => stored("chamber:layout", "list") as "list" | "board");
@@ -160,10 +194,16 @@ export function App() {
     api.activity().then((r) => (setLabels(r.mine), setActivity(same(r.mine)), setPending(same(r.pending ?? [])), setActivityReady(true)), () => undefined);
     api.board().then(
       (d) => {
+        // Another chamber, or none (you left it, or are adding one): start over with that.
+        if (!d.configured || d.chamber?.id !== first.chamber?.id) return onLeft(d);
         setData((prev) => (JSON.stringify(prev) === JSON.stringify(d) ? prev : d));
         setError("");
+        setStopped(null);
       },
-      (e) => setError(e instanceof TypeError ? "The board is not running: start it with `chamber board`." : String(e.message)),
+      (e) => {
+        if (e instanceof TypeError) setStopped((at) => at ?? Date.now());
+        else setError(String(e.message));
+      },
     );
     api.gates().then(
       (res) => {
@@ -182,12 +222,15 @@ export function App() {
     );
   }, []);
 
-  // Desktop notifications when app is in background
+  // Desktop notifications when the app is in the background: asked for once there's something to be told
+  // about (an agent or a teammate), at a click, not in a newcomer's first second.
+  const hasAny = activity.length > 0 || people(data).length > 0;
   useEffect(() => {
-    if (typeof Notification !== "undefined" && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-  }, []);
+    if (!hasAny || typeof Notification === "undefined" || Notification.permission !== "default") return;
+    const ask = () => void Notification.requestPermission().catch(() => {});
+    addEventListener("click", ask, { once: true });
+    return () => removeEventListener("click", ask);
+  }, [hasAny]);
 
   const prevUnreadRef = useRef<number>(0);
   const prevGatesRef = useRef<number>(0);
@@ -252,12 +295,14 @@ export function App() {
   };
   const openView = (view: View) => go({ view, talk: null });
   const openTalk = (talk: string | null) => go({ ...route, talk });
-  // A new repo: pick a folder; your main agent (Claude Code) is set up there, and it's a channel.
+  // A new repo: pick a folder, and an agent you have works there from now on.
   const newRepo = async () => {
     const picked = await api.pickFolder().catch(() => null);
     if (!picked?.path) return;
     const known = (data?.repos ?? []).find((r) => r.path === picked.path);
-    if (!known) await api.newAgent("claude-code", picked.path).catch(() => undefined);
+    const kind = known ? null : (await api.agentKinds().catch(() => ({ kinds: [] }))).kinds.find((k) => k.installed)?.kind;
+    if (kind) await api.newAgent(kind, picked.path).catch(() => undefined);
+    else if (!known) return setNewAgent({ open: true, prefill: { kind: "claude-code", path: picked.path } });
     refresh();
     await loadWork();
     openView({ kind: "repo", path: picked.path });
@@ -297,9 +342,11 @@ export function App() {
   }, [data]);
   const here = addressFor(route.view);
 
-  if (data && !data.configured) {
-    return <OnboardingView onConfigured={refresh} chambers={data.chambers} adding={data.adding} />;
-  }
+  // Just you: a link to a team's page (a channel, a teammate, its memory) has nothing to show.
+  const teamOnly = Boolean(data?.solo) && ["room", "person", "memory"].includes(route.view.kind);
+  useEffect(() => {
+    if (teamOnly) go({ view: { kind: "activity" }, talk: null });
+  }, [teamOnly]);
 
   return (
     <RequestsProvider value={{ list: requests, problem: requestsProblem, me, people: people(data).map((p) => p.owner), agents: activity, reload: loadRequests, onView: openView, ask: (seed = {}) => setAsking(seed) }}>
@@ -337,10 +384,10 @@ export function App() {
         )}
 
         <main className="panel flex min-w-0 flex-1 flex-col overflow-clip rounded-[1.75rem]">
-          <RelayBanner data={data} />
+          <RelayBanner data={data} stopped={stopped} />
           <div className="flex min-h-0 min-w-0 flex-1">
           {route.view.kind === "activity" || route.view.kind === "home" || route.view.kind === "work" || route.view.kind === "inbox" ? (
-            <ActivityView data={data} pendingGates={pendingGatesCount} onView={openView} onGates={() => setGatesOpen(true)} onNewChat={() => setNewChat(true)} />
+            <ActivityView data={data} pendingGates={pendingGatesCount} onView={openView} onGates={() => setGatesOpen(true)} activity={activityReady ? activity : null} folders={folders} onChanged={() => (refresh(), void loadWork())} onInvite={data?.admin ? () => setInvite(true) : undefined} />
           ) : route.view.kind === "request" ? (
             <RequestView key={route.view.id} id={route.view.id} />
           ) : route.view.kind === "tool" ? (
@@ -514,7 +561,6 @@ export function App() {
           openView({ kind: "room", name });
         }}
       />
-      <NewChatDialog open={newChat} onOpenChange={setNewChat} activity={activity} onNewAgent={() => setNewAgent({ open: true })} onStarted={(thread) => (refresh(), openView({ kind: "chat", id: thread }))} />
       <NewAgentDialog
         open={newAgent.open}
         onOpenChange={(open) => setNewAgent((v) => ({ ...v, open }))}

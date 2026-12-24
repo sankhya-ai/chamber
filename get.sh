@@ -74,4 +74,4 @@ case ":$PATH:" in
 esac
 
 say "Chamber is installed: $BIN/chamber"
-say "Next: create a chamber (chamber deploy . --as <name>), or join one (chamber join '<link>')."
+say "Next: run  chamber start  (or, if a teammate sent you an invite:  chamber join '<link>')."
