@@ -1,6 +1,7 @@
 // The board's API, served by `chamber board` on this machine.
 
 import type { BoardData, ChamberSummary, Talk } from "./board.ts";
+import type { RequestStep, TeamRequest } from "./requests.ts";
 
 /** A team's place on Chamber Cloud: its trial or plan, and (for the admin) the signed billing link. */
 export interface CloudPlan {
@@ -201,7 +202,38 @@ export interface RoomMessage {
   files: { name: string; size?: number; path?: string; error?: string }[];
   reactions?: Record<string, string[]>;
   toAll?: string[]; // said once to several agents
+  steps?: number; // what the agent did before saying this, in its own app
+  conversation?: { tool: string; id: string; title: string }; // said in an agent's own app, not through Chamber
   unsent?: boolean; // written while the relay was down: teammates get it once it's back
+}
+
+/** A conversation you had with an agent in its own app (lib/conversations.mjs). */
+export interface WorkConversation {
+  tool: string;
+  id: string;
+  title: string;
+  updated: number;
+  open: boolean; // its session is open now
+  busy: boolean; // and working
+}
+
+/** A repo in My work: every checkout of it, the agents in it, and your conversations there. */
+export interface WorkFolder {
+  path: string;
+  paths: string[];
+  name: string;
+  agents: string[];
+  last: number;
+  unread: boolean;
+  conversations: WorkConversation[];
+}
+
+export interface WorkTimeline {
+  same?: boolean; // nothing changed since `version`
+  messages: RoomMessage[];
+  doing: { id: string; agent: string; step: string; title: string; since: number }[];
+  more: boolean;
+  version: string;
 }
 
 /** One of your agents on this machine and what it's doing (lib/local.mjs activity). */
@@ -244,7 +276,9 @@ export const api = {
   createRoom: (room: { name: string; repo?: string; path?: string; agents?: string[]; purpose?: string }) => post<{ room: Room }>("/api/board/rooms", room),
   roomAgent: (name: string, agent: string, op: "add" | "remove" = "add") => post<{ room: Room }>("/api/board/rooms/agents", { name, agent, op }),
   toolLog: (tool: string) => request<{ messages: (RoomMessage & { repo: string | null })[] }>(`/api/board/tool?tool=${encodeURIComponent(tool)}`),
-  repo: (path: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/repo?path=${encodeURIComponent(path)}${seen ? "&seen=1" : ""}`),
+  work: () => request<{ folders: WorkFolder[] }>("/api/board/work"),
+  workTimeline: (path: string, opts: { only?: string; pages?: number; version?: string; seen?: boolean; fresh?: boolean } = {}) =>
+    request<WorkTimeline>(`/api/board/work/timeline?${new URLSearchParams({ path, only: opts.only ?? "", pages: String(opts.pages ?? 1), version: opts.version ?? "", ...(opts.seen ? { seen: "1" } : {}), ...(opts.fresh ? { fresh: "1" } : {}) })}`),
   sayRepo: (path: string, text: string, files: AttachedFile[] = [], to: string[] = []) => post<{ handed: { agent: string; how: string; note?: string }[]; others: string[] }>("/api/board/repo", { path, text, files, to }),
   direct: (other: string, seen = false) => request<{ messages: RoomMessage[] }>(`/api/board/direct?with=${encodeURIComponent(other)}${seen ? "&seen=1" : ""}`),
   sayDirect: (to: string, text: string, files: AttachedFile[] = [], fresh = false) => post<{ id: string; thread: string; how?: string; note?: string; held?: boolean }>("/api/board/direct", { to, text, files, fresh }),
@@ -256,6 +290,9 @@ export const api = {
   ignoreFound: (kind: string, project: string) => post<{ ok: boolean }>("/api/board/agents/found/ignore", { kind, project }),
   agentMeta: (agent: string, meta: { label?: string; team?: boolean; ask?: boolean }) => post<{ meta: { label?: string; team?: boolean } }>("/api/board/agents/meta", { agent, ...meta }),
   soloOnboarding: (as?: string, project?: string) => post<{ ok: boolean; owner: string; solo: boolean }>("/api/board/onboarding/solo", { as, project }),
+  requests: () => request<{ requests: TeamRequest[] }>("/api/board/requests"),
+  askRequest: (r: { title: string; details?: string; to?: string; agent?: string; channel?: string; source?: string }) => post<{ request: TeamRequest; note: string }>("/api/board/requests", { step: "ask", ...r }),
+  stepRequest: (id: string, step: RequestStep, r: { text?: string; link?: string; agent?: string; to?: string } = {}) => post<{ request: TeamRequest; note: string }>("/api/board/requests", { id, step, ...r }),
   feed: () => request<{ items: FeedItem[]; week: string; friday: boolean }>("/api/board/feed"),
   settleDraft: (id: string, op: "send" | "discard", text?: string) => post<{ ok: boolean; sent: boolean }>(`/api/board/drafts/${id}`, { op, text }),
   activity: () => request<{ mine: AgentActivity[]; pending?: Pending[]; online: string[] }>("/api/board/activity"),

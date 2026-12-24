@@ -41,6 +41,8 @@ import service from "../../lib/service.mjs";
 import rooms from "../../lib/rooms.mjs";
 import tools from "../../lib/tools.mjs";
 import repos from "../../lib/repos.mjs";
+import requests from "../../lib/requests.mjs";
+import conversations from "../../lib/conversations.mjs";
 import agentCli from "../../lib/agent-cli.mjs";
 import identity from "../../lib/identity.mjs";
 import epoch from "../../lib/epoch.mjs";
@@ -86,6 +88,8 @@ const FILES = {
   "lib/rooms.mjs": rooms,
   "lib/tools.mjs": tools,
   "lib/repos.mjs": repos,
+  "lib/requests.mjs": requests,
+  "lib/conversations.mjs": conversations,
   "lib/agent-cli.mjs": agentCli,
   "lib/identity.mjs": identity,
   "lib/epoch.mjs": epoch,

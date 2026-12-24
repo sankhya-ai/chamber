@@ -79,6 +79,7 @@ export interface BoardData {
   workspaces: Workspace[];
   projects: Project[];
   removed?: string[]; // names the admin removed from the chamber
+  members?: string[] | null; // who is in the chamber now; null until the relay said
   quota?: import("./api").QuotaInfo | null;
   cards: Card[];
   repos?: Repo[]; // your channels: one per folder your agents work in
@@ -110,6 +111,7 @@ export type View =
   | { kind: "home" }
   | { kind: "activity" }
   | { kind: "agents" }
+  | { kind: "request"; id: string }
   | { kind: "chat"; id: string }
   | { kind: "room"; name: string }
   | { kind: "work" }
@@ -120,12 +122,12 @@ export type View =
   | { kind: "agent"; agent: string }
   | { kind: "project"; path: string }
   | { kind: "memory" }
-  | { kind: "repo"; path: string }
+  | { kind: "repo"; path: string; only?: string } // only: one conversation there, "codex:<id>"
   | { kind: "tool"; tool: string };
 
 export const STATUSES: { status: Status; label: string }[] = [
   { status: "waiting", label: "Waiting on you" },
-  { status: "talking", label: "Agents working" },
+  { status: "talking", label: "Open" },
   { status: "done", label: "Done" },
 ];
 
@@ -178,6 +180,11 @@ export function people(data: BoardData | null): { owner: string; online: boolean
   seen.delete(data.me);
   seen.delete("chamber"); // Chamber's own notices (an overlap…), not a person: they show in Activity
   for (const r of data.removed ?? []) seen.delete(r);
+  // Someone who left, or joined again under another name, is still in old talks: not a teammate to write to.
+  if (data.members?.length) {
+    for (const m of data.members) if (m !== data.me) seen.add(m);
+    for (const s of [...seen]) if (!data.members.includes(s)) seen.delete(s);
+  }
   return [...seen].sort((a, b) => Number(online.has(b)) - Number(online.has(a)) || a.localeCompare(b)).map((owner) => ({ owner, online: online.has(owner) }));
 }
 
@@ -187,6 +194,7 @@ export function inView(cards: Card[], view: View, projects: Project[] = []): Car
     case "home":
     case "activity":
     case "agents":
+    case "request":
     case "chat":
     case "room":
     case "work":
@@ -215,14 +223,15 @@ export function inView(cards: Card[], view: View, projects: Project[] = []): Car
 /** Where a new message typed in a view goes. */
 export function addressFor(view: View): string {
   if (view.kind === "channel") return view.name;
-  if (view.kind === "project" || view.kind === "memory" || view.kind === "work" || view.kind === "home" || view.kind === "room" || view.kind === "activity" || view.kind === "agents" || view.kind === "chat" || view.kind === "repo" || view.kind === "tool") return "";
+  if (view.kind === "project" || view.kind === "memory" || view.kind === "work" || view.kind === "home" || view.kind === "room" || view.kind === "activity" || view.kind === "agents" || view.kind === "chat" || view.kind === "repo" || view.kind === "tool" || view.kind === "request") return "";
   if (view.kind === "person") return `@${view.owner}`;
   if (view.kind === "agent") return view.agent;
   return "";
 }
 
 export function titleOf(view: View, me: string): string {
-  if (view.kind === "home" || view.kind === "activity") return "Activity";
+  if (view.kind === "home" || view.kind === "activity") return "Home";
+  if (view.kind === "request") return "Request";
   if (view.kind === "agents") return "Agents";
   if (view.kind === "chat") return "Chat";
   if (view.kind === "room") return view.name;
@@ -274,4 +283,11 @@ export function hue(name: string): number {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
   return h;
+}
+
+/** The latest `n` conversations, with room for the latest of each tool: a busy one doesn't hide the others. */
+export function recentOf<T extends { tool: string }>(conversations: T[], n: number): T[] {
+  const newest = conversations.filter((c, i) => conversations.findIndex((o) => o.tool === c.tool) === i).slice(0, n);
+  const rest = conversations.filter((c) => !newest.includes(c)).slice(0, n - newest.length);
+  return conversations.filter((c) => newest.includes(c) || rest.includes(c));
 }

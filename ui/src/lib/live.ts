@@ -3,7 +3,7 @@
 // which kinds of change it shows. A slow poll stays as a safety net, and becomes the fast one
 // again if the stream is down (an older board, a proxy that buffers).
 
-export type Kind = "messages" | "progress" | "activity" | "desks" | "settings" | "chamber";
+export type Kind = "messages" | "requests" | "progress" | "activity" | "desks" | "settings" | "chamber";
 
 type Listener = (kinds: Kind[]) => void;
 const listeners = new Set<Listener>();

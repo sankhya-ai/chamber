@@ -1,11 +1,11 @@
-import { BookOpen, Bot, Hash, Home, Moon, Plus, Settings, Shield, UserPlus } from "lucide-react";
+import { BookOpen, Bot, Hash, Home, Inbox, Moon, Plus, Settings, Shield, UserPlus } from "lucide-react";
 
 import { Avatar } from "@/components/Avatar";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command";
 import { people, type BoardData, type View } from "@/lib/board";
 
 /** ⌘K: go anywhere, do anything (Linear's and Slack's quick switcher). */
-export function CommandMenu({ open, onOpenChange, data, rooms = [], onView, onTalk, onNewChannel, onInvite, onTheme, onGates, onAgents, onSettings }: {
+export function CommandMenu({ open, onOpenChange, data, rooms = [], onView, onTalk, onNewRequest, onNewChannel, onInvite, onTheme, onGates, onAgents, onSettings }: {
   rooms?: { name: string; joined: boolean }[];
   onGates: () => void;
   onCoordination?: () => void;
@@ -17,6 +17,7 @@ export function CommandMenu({ open, onOpenChange, data, rooms = [], onView, onTa
   onView: (view: View) => void;
   onTalk: (id: string) => void;
   onNewChannel: () => void;
+  onNewRequest: () => void;
   onInvite: () => void;
   onTheme: () => void;
 }) {
@@ -30,12 +31,13 @@ export function CommandMenu({ open, onOpenChange, data, rooms = [], onView, onTa
       <CommandList>
         <CommandEmpty>Nothing found.</CommandEmpty>
         <CommandGroup heading="Actions">
+          <CommandItem onSelect={run(onNewRequest)}><Inbox /> New request</CommandItem>
           <CommandItem onSelect={run(onNewChannel)}><Plus /> New channel</CommandItem>
           {data?.admin ? <CommandItem onSelect={run(onInvite)}><UserPlus /> Invite a teammate</CommandItem> : null}
           <CommandItem onSelect={run(onTheme)}><Moon /> Switch theme</CommandItem>
         </CommandGroup>
         <CommandGroup heading="Go to">
-          <CommandItem onSelect={run(() => onView({ kind: "home" }))}><Home /> Activity</CommandItem>
+          <CommandItem onSelect={run(() => onView({ kind: "home" }))}><Home /> Home</CommandItem>
           <CommandItem onSelect={run(() => onView({ kind: "agents" }))}><Bot /> Agents</CommandItem>
           {rooms.filter((c) => c.joined).map((c) => (
             <CommandItem key={c.name} value={c.name} onSelect={run(() => onView({ kind: "room", name: c.name }))}><Hash /> {c.name.slice(1)}</CommandItem>

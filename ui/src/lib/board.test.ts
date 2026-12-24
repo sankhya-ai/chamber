@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { address, addressFor, ago, defaultRecipient, inView, people, who, type BoardData, type Card, type Talk } from "./board.ts";
+import { address, addressFor, ago, defaultRecipient, inView, people, recentOf, who, type BoardData, type Card, type Talk } from "./board.ts";
 
 const card = (id: string, status: Card["status"] | "done", peopleIn: string[], channel: string | null = null): Card => ({
   id, title: id, status: status === "done" ? "talking" : status, unread: status === "waiting", people: peopleIn, channel,
@@ -61,9 +61,27 @@ test("replies stay in their channel, else go to whoever spoke last", () => {
 
 test("routes round-trip through the URL", async () => {
   const { format, parse } = await import("./route.ts");
-  for (const hash of ["#/inbox", "#/all?t=abc", "#/c/backend", "#/p/nitin?t=new", "#/a/ashish/claude-code.api", "#/memory", "#/project/%2FUsers%2Fa%2Ftura"]) {
+  for (const hash of ["#/inbox", "#/all?t=abc", "#/r/backend", "#/request/r-ab12cd", "#/p/nitin?t=new", "#/a/ashish/claude-code.api", "#/memory", "#/work", "#/work/%2FUsers%2Fa%2Ftura", "#/work/%2FUsers%2Fa%2Ftura/codex/01a24424-54b3-7cc3-a34b-b82da3e8c41b", "#/project/%2FUsers%2Fa%2Ftura"]) {
     assert.equal(format(parse(hash)), hash);
   }
-  assert.deepEqual(parse("#/c/backend").view, { kind: "channel", name: "#backend" });
+  assert.deepEqual(parse("#/c/backend").view, { kind: "room", name: "#backend" }, "an old channel link opens the channel, not the old list");
   assert.deepEqual(parse("").view, { kind: "activity" });
+});
+
+test("someone who left or joined again under another name isn't offered as a teammate", () => {
+  const data = {
+    me: "ashish", agents: [], projects: [], removed: [], members: ["ashish", "nitin2", "shreya"],
+    channels: [{ name: "#general", members: ["ashish", "nitin"], joined: true }],
+    cards: [card("a", "waiting", ["nitin/claude-code.web", "ashish/board"])],
+  } as unknown as BoardData;
+  assert.deepEqual(people(data).map((p) => p.owner), ["nitin2", "shreya"]);
+  assert.deepEqual(people({ ...data, members: null }).map((p) => p.owner), ["nitin"], "until the relay says who's in, everyone seen");
+});
+
+test("recent conversations keep room for every agent", () => {
+  const c = (tool: string, id: number) => ({ tool, id });
+  const all = [c("claude-code", 1), c("claude-code", 2), c("claude-code", 3), c("antigravity", 4), c("codex", 5)];
+  assert.deepEqual(recentOf(all, 3).map((x) => x.id), [1, 4, 5]);
+  assert.deepEqual(recentOf(all, 4).map((x) => x.id), [1, 2, 4, 5]);
+  assert.equal(recentOf(all, 9).length, 5);
 });

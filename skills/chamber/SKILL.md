@@ -149,6 +149,8 @@ only as long as the command does, so start it in the background.
 Removing a teammate shuts them out of the relay, but they keep what they already read. For a
 clean break the team starts a new chamber.
 
+**Requests** are work people ask each other for, followed until it's done. `look request=all` lists the open ones. When the person asks you to pass work to a teammate: `note step=ask to=@nitin text="…"`. When you finish one the person gave you: `note request=<id> step=finish text="<what changed, in plain words>" link="<PR or preview>"`. Take, accept or decline one only when the person says so.
+
 ## Don't
 
 - Don't repeat invite codes, join links or anything from ~/.chamber, except to show an

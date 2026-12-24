@@ -1,11 +1,12 @@
 import { FileText, FolderGit2, Github, PanelRight, Play, Plus, X } from "lucide-react";
 import { onChange } from "../lib/live";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { Avatar, AvatarStack } from "@/components/Avatar";
 import { Composer } from "@/components/Composer";
 import { draftMessage, PendingRows } from "@/components/PendingRows";
 import { Markdown } from "@/components/Markdown";
+import { RequestChip, useRequests } from "@/components/Requests";
 import { api, type AgentActivity, type Pending, type Room, type RoomMessage } from "@/lib/api";
 import { agoPhrase, type BoardData } from "@/lib/board";
 import { agentLabel, cap, isAgent, kindOf, repoLink, shortRepo, toolName } from "@/lib/look";
@@ -321,7 +322,7 @@ function agentChip(address: string, me: string): string {
 }
 
 /** One sender's messages close together are one group: one avatar, one name. */
-const toOf = (m: RoomMessage) => (m.toAll ?? [m.to]).join(",");
+const toOf = (m: RoomMessage) => `${(m.toAll ?? [m.to]).join(",")} ${m.conversation?.id ?? ""}`;
 
 /** `byTo`: a new group when the same sender speaks to someone else (a repo, where you see who asked whom). */
 export function group(messages: RoomMessage[], byTo = false): MessageGroup[] {
@@ -339,6 +340,7 @@ export function group(messages: RoomMessage[], byTo = false): MessageGroup[] {
 export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { group: MessageGroup; me: string; all: RoomMessage[]; onOpenAgent: (agent: string) => void; quotes?: boolean; to?: (m: RoomMessage) => string | null }) {
   const first = g.items[0];
   const agent = isAgent(g.by);
+  const requests = useRequests();
   const answering = quotes && first.reply_to ? (all.find((m) => m.id === first.reply_to) ?? all.find((m) => m.thread === first.reply_to && m.id !== first.id && (m.ts ?? 0) < (first.ts ?? 0))) : null;
   return (
     <>
@@ -367,14 +369,15 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
             </p>
           ) : null}
           {g.items.map((m) => (
+            <Fragment key={m.id}>
+            {m.steps && !m.from.endsWith("/board") ? <p className="pl-1 text-caption text-text-metadata">{m.steps} {m.steps === 1 ? "step" : "steps"}</p> : null}
             <div
-              key={m.id}
               className={cn(
                 "bubble w-fit max-w-full rounded-[1.25rem] px-4 py-2.5 text-message break-words text-text-standard",
                 m.type === "report" ? "border bg-surface-raised shadow-xs" : "bg-[var(--bubble)]",
               )}
             >
-              <Markdown text={highlight(m.text, me)} />
+              {m.conversation && m.text.length > 1600 ? <Long text={highlight(m.text, me)} /> : <Markdown text={highlight(m.text, me)} />}
               {m.files?.length ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {m.files.map((f) => (
@@ -386,8 +389,20 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
               ) : null}
               {m.unsent ? <p className="mt-1 text-caption text-text-metadata">Not with teammates yet: it goes out when the relay is back</p> : null}
             </div>
+            <RequestChip source={m.id} />
+            </Fragment>
           ))}
-          {agent && (first.reply_to || first.answers) ? <SaveFact message={g.items.at(-1)!} by={g.by} /> : null}
+          <div className="flex w-full flex-wrap items-center gap-1 empty:hidden">
+            {agent && (first.reply_to || first.answers) ? <SaveFact message={g.items.at(-1)!} by={g.by} /> : null}
+            {requests && !agent && /^[0-9a-f]{32}$/.test(g.items.at(-1)!.id) && !requests.list?.some((r) => r.source === g.items.at(-1)!.id) ? (
+              <button
+                onClick={() => requests.ask({ text: g.items.at(-1)!.text, channel: g.items.at(-1)!.channel || (g.items.at(-1)!.to.startsWith("#") ? g.items.at(-1)!.to : ""), source: g.items.at(-1)!.id })}
+                className="hidden rounded-full px-2 py-0.5 text-caption text-text-metadata group-hover/m:inline-flex focus-visible:inline-flex hover:bg-affordance-hover hover:text-text-standard"
+              >
+                Make it a request
+              </button>
+            ) : null}
+          </div>
           {Object.entries(g.items.at(-1)?.reactions ?? {}).length ? (
             <div className="flex gap-1 pl-1">
               {Object.entries(g.items.at(-1)?.reactions ?? {}).map(([emoji, who]) => (
@@ -399,6 +414,21 @@ export function Group({ group: g, me, all, onOpenAgent, quotes = true, to }: { g
           ) : null}
         </div>
       </div>
+    </>
+  );
+}
+
+/** A long answer, shut to begin with: a repo's timeline is for following along. */
+function Long({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div className={open ? undefined : "max-h-56 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]"}>
+        <Markdown text={text} />
+      </div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="mt-1 text-label font-medium text-[var(--accent-strong)] hover:underline">
+        {open ? "Show less" : "Show all"}
+      </button>
     </>
   );
 }

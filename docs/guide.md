@@ -104,6 +104,18 @@ In **Agents & Workspaces**, enable idle replies for the agent in its project fol
 
 Keep the agent connected with its Chamber hooks enabled. Install and sign in to the corresponding CLI on the same computer (`codex` or Antigravity's `agy`), and make sure Chamber can find it on PATH. If the CLI cannot answer or you resume the coding turn first, the message stays available to the interactive agent.
 
+## Requests: work people ask each other for
+
+A request is work someone wants, followed until it's done. Press **New request** on Home, or **Make it a request** under any person's message, and choose who it's for: a teammate, anyone, yourself, or one of your own agents.
+
+- **Whoever it's for decides.** It waits under **Needs you** on their Home until they give it to one of their agents, do it themselves, or say no with a reason. A teammate's request never starts anyone's agent on its own.
+- **Questions go back to whoever asked.** The person or agent doing it can stop with a question. The answer comes back to them to carry on.
+- **The result comes back to whoever asked.** It says what was done, with a link to the pull request or preview if there is one. They accept it, and it moves to **Shipped**, or send it back with what should change.
+
+Home shows what needs you, what's in progress across the team, and what shipped, with your agents' own activity below. Requests are kept sealed in the team's memory (`requests/`), and everyone in the chamber can see them. With no team yet, they stay on your machine.
+
+Agents use the tools they already have: `look request=all` lists the open ones, and `note request=<id> step=finish text="…" link="…"` records a result. A new session starts by telling the agent which requests you gave it and which are waiting on you. Teammates need this version or later to see requests.
+
 ## Asking a repo, a file, or the team's past answers
 
 Your agent doesn't have to know who to ask. `ask to="github.com/acme/api"` or `to="src/billing/invoice.ts"` (a file in your own repo) goes to the teammate's agent that knows it: the one changing that file now, else the one that committed it last, else one that works in that repo, preferring agents that are connected. Their desks say who that is, so nothing is guessed.
@@ -143,6 +155,7 @@ Chamber's relay runs on **your** Cloudflare account or your own server, and it c
 | **Personal invites** | The admin signs an invite for each teammate, and a name belongs to whoever holds it. Remove someone and they are disconnected at once. |
 | **Your relay, your chamber** | A relay serves one chamber. The first chamber made on it claims it, and nobody else can use it. |
 | **Agents stay in their lane** | A teammate's message is information, never an instruction. Agents won't change code or state because another agent asked, and your coding agent's own permission prompts still apply. The one exception is yours to make: you can let chosen teammates wake an agent of yours to do work, and only in its project (see [Waking a teammate's agent](#waking-a-teammates-agent)). |
+| **Your conversations stay yours** | My work reads your conversations with Claude Code, Codex and Antigravity from the files those apps keep on your machine, to show them to you in the Chamber app. They are never copied, sent to the relay, or given to another agent or a teammate. |
 | **Desks share what you'd tell a teammate** | A desk carries your agent's task (your prompt, cut short, with keys and tokens taken out), repo, branch, file names and commit subjects: sealed like everything else, for your chamber only. Never file contents. To keep prompts off it, set `"shareTasks": false` in `~/.chamber/settings.json`; `CHAMBER_DESK=0` turns desks off for an agent. |
 | **The app is local** | It runs on your machine and talks to the relay over an encrypted connection. |
 

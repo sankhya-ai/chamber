@@ -16,12 +16,13 @@ import { ChamberView } from "@/components/ChamberView";
 import { CreateChamberDialog } from "@/components/CreateChamberDialog";
 import { DirectView } from "@/components/DirectView";
 import { ActivityView } from "@/components/ActivityView";
+import { AskDialog, RequestsProvider, RequestView, type Seed } from "@/components/Requests";
 import { RelayBanner } from "@/components/RelayBanner";
 import { AgentsView } from "@/components/AgentsView";
 import { ChatView } from "@/components/ChatView";
 import { NewChatDialog } from "@/components/NewChatDialog";
 import { type Found } from "@/components/Sidebar";
-import { WorkView } from "@/components/WorkView";
+import { WorkHome, WorkView } from "@/components/WorkView";
 import { ToolView } from "@/components/ToolView";
 import { setLabels } from "@/lib/look";
 import { NewAgentDialog } from "@/components/NewAgentDialog";
@@ -29,8 +30,9 @@ import { Sidebar } from "@/components/Sidebar";
 import { TalkList } from "@/components/TalkList";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { api, type AgentActivity, type Pending, type Room } from "@/lib/api";
+import { api, type AgentActivity, type Pending, type Room, type WorkFolder } from "@/lib/api";
 import { addressFor, inView, people, titleOf, type BoardData, type View } from "@/lib/board";
+import { type TeamRequest } from "@/lib/requests";
 import { format, parse, type Route } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +68,7 @@ const EMPTY: Record<View["kind"], string> = {
   tool: "",
   home: "",
   activity: "",
+  request: "",
   agents: "",
   chat: "",
   room: "Nothing said here yet.",
@@ -77,6 +80,46 @@ export function App() {
   const [activity, setActivity] = useState<AgentActivity[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [activityReady, setActivityReady] = useState(false);
+  const [folders, setFolders] = useState<WorkFolder[] | null>(null);
+  const loadWork = useCallback(() => api.work().then((r) => setFolders((prev) => (JSON.stringify(prev) === JSON.stringify(r.folders) ? prev : r.folders)), () => undefined), []);
+  useEffect(() => {
+    void loadWork();
+    // Your agents' own apps don't say when they write: look every few seconds, while someone's looking.
+    const timer = setInterval(() => !document.hidden && void loadWork(), 5000);
+    const stop = onChange(["messages", "activity", "settings"], () => void loadWork());
+    return () => (clearInterval(timer), stop());
+  }, [loadWork]);
+  const [requests, setRequests] = useState<TeamRequest[] | null>(null);
+  const [requestsProblem, setRequestsProblem] = useState("");
+  const [asking, setAsking] = useState<Seed | null>(null);
+  const loadRequests = useCallback(
+    () =>
+      api.requests().then(
+        (r) => {
+          setRequests((prev) => (JSON.stringify(prev) === JSON.stringify(r.requests) ? prev : r.requests));
+          setRequestsProblem("");
+        },
+        (e: Error) => setRequestsProblem(/fetch|network|timed? ?out|abort/i.test(e.message) ? "Couldn't reach your chamber's relay, so requests aren't up to date." : e.message),
+      ),
+    [],
+  );
+  useEffect(() => {
+    void loadRequests();
+    return onChange(["requests", "activity", "messages"], () => void loadRequests(), { slowMs: 20_000 });
+  }, [loadRequests]);
+  const needs = (requests ?? []).filter((r) => r.group === "needs");
+  // A request that starts waiting on you: say so once, if you're looking elsewhere.
+  const toldAbout = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!requests) return;
+    const now = requests.filter((r) => r.group === "needs").map((r) => `${r.id}:${r.status}:${r.events.length}`);
+    const before = toldAbout.current;
+    toldAbout.current = new Set(now);
+    if (!before || !document.hidden || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const fresh = now.find((k) => !before.has(k));
+    const r = fresh && requests.find((x) => fresh.startsWith(`${x.id}:`));
+    if (r) new Notification("Chamber: this needs you", { body: r.title });
+  }, [requests]);
   const [newChat, setNewChat] = useState(false);
   const [found, setFound] = useState<Found[]>([]);
   useEffect(() => {
@@ -216,6 +259,7 @@ export function App() {
     const known = (data?.repos ?? []).find((r) => r.path === picked.path);
     if (!known) await api.newAgent("claude-code", picked.path).catch(() => undefined);
     refresh();
+    await loadWork();
     openView({ kind: "repo", path: picked.path });
   };
 
@@ -258,6 +302,7 @@ export function App() {
   }
 
   return (
+    <RequestsProvider value={{ list: requests, problem: requestsProblem, me, people: people(data).map((p) => p.owner), agents: activity, reload: loadRequests, onView: openView, ask: (seed = {}) => setAsking(seed) }}>
     <TooltipProvider delayDuration={300}>
       <div className="flex h-screen w-screen flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 gap-1 py-2 pr-2 pl-2">
@@ -266,8 +311,11 @@ export function App() {
             data={data}
             rooms={rooms}
             activity={activity}
+            folders={folders}
+            onNewRepo={() => void newRepo()}
             view={route.view}
             pendingGatesCount={pendingGatesCount}
+            needs={needs.length}
             awayActive={awayRunning}
             onView={openView}
             onSearch={() => setMenu(true)}
@@ -293,19 +341,26 @@ export function App() {
           <div className="flex min-h-0 min-w-0 flex-1">
           {route.view.kind === "activity" || route.view.kind === "home" || route.view.kind === "work" || route.view.kind === "inbox" ? (
             <ActivityView data={data} pendingGates={pendingGatesCount} onView={openView} onGates={() => setGatesOpen(true)} onNewChat={() => setNewChat(true)} />
+          ) : route.view.kind === "request" ? (
+            <RequestView key={route.view.id} id={route.view.id} />
           ) : route.view.kind === "tool" ? (
             <ToolView tool={route.view.tool} data={data} activity={activity} onView={openView} onChanged={refresh} />
           ) : route.view.kind === "repo" ? (
-            <WorkView
-              path={route.view.path}
-              repos={data?.repos ?? []}
-              data={data}
-              activity={activity}
-              pending={pending}
-              onChanged={refresh}
-              onFilter={(path) => go({ view: { kind: "repo", path }, talk: null })}
-              onNewRepo={() => void newRepo()}
-            />
+            route.view.path ? (
+              <WorkView
+                key={`${route.view.path} ${route.view.only ?? ""}`}
+                path={route.view.path}
+                only={route.view.only}
+                folders={folders}
+                data={data}
+                activity={activity}
+                pending={pending}
+                onChanged={() => (refresh(), void loadWork())}
+                onOpen={(only) => route.view.kind === "repo" && openView({ kind: "repo", path: route.view.path, ...(only ? { only } : {}) })}
+              />
+            ) : (
+              <WorkHome folders={folders} me={me} onOpen={(path, only) => openView({ kind: "repo", path, ...(only ? { only } : {}) })} onNewRepo={() => void newRepo()} />
+            )
           ) : route.view.kind === "agents" ? (
             <AgentsView data={data} activity={activity} onAgent={(agent) => openView(agent.startsWith(`${me}/`) ? { kind: "tool", tool: agent.split("/")[1].split(".")[0] } : { kind: "agent", agent })} onNewAgent={() => setNewAgent({ open: true })} onRules={() => setAgentsOpen(true)} />
           ) : route.view.kind === "chat" ? (
@@ -441,6 +496,7 @@ export function App() {
         rooms={rooms}
         onTalk={(id) => go({ view: { kind: "all" }, talk: id })}
         onNewChannel={() => setChannels(true)}
+        onNewRequest={() => setAsking({})}
         onGates={() => setGatesOpen(true)}
         onAgents={() => setAgentsOpen(true)}
         onSettings={() => setSettingsOpen(true)}
@@ -487,6 +543,8 @@ export function App() {
       <AgentInspectorDialog open={agentsOpen} onOpenChange={setAgentsOpen} data={data} onChanged={refresh} />
       <AwayDialog open={awayOpen} onOpenChange={setAwayOpen} me={me} onChanged={refresh} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} data={data} me={me} onChanged={refresh} dark={dark} onToggleTheme={setDark} />
+      <AskDialog seed={asking} onClose={() => setAsking(null)} />
     </TooltipProvider>
+    </RequestsProvider>
   );
 }

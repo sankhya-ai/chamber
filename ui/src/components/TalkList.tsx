@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const ICON: Record<Status, React.ReactNode> = {
   waiting: <CircleDot className="size-3.5 text-waiting shrink-0" />,
-  talking: <Circle className="size-3.5 text-blue-500 animate-pulse shrink-0" />,
+  talking: <Circle className="size-3.5 text-text-metadata shrink-0" />,
   done: <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />,
 };
 
